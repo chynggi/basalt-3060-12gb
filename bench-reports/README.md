@@ -17,6 +17,16 @@ Community-measured results for `basalt-3060-12gb`. The goal is simple: **one row
    **[Bench matrix #1](https://github.com/ildargiv/basalt-3060-12gb/issues/1)**, which is pinned.
    A PR with a row is also welcome, but the issue form is enough.
 
+## GPU journals (Discussions)
+
+Per-GPU threads for raw runs, notes and quirks:
+
+- [RTX 3060 12 GB (sm_86)](https://github.com/ildargiv/basalt-3060-12gb/discussions/4)
+- [RTX 3060 Ti 8 GB (sm_86)](https://github.com/ildargiv/basalt-3060-12gb/discussions/5)
+- [RTX 3070 8 GB (sm_86)](https://github.com/ildargiv/basalt-3060-12gb/discussions/6)
+- [RTX 4060 Ti 16 GB (sm_89 / Ada)](https://github.com/ildargiv/basalt-3060-12gb/discussions/7)
+- [Other Ampere / 12 GB+ cards](https://github.com/ildargiv/basalt-3060-12gb/discussions/8)
+
 ## Row template
 
 ```md
