@@ -6,7 +6,7 @@ With the MTP drafter (spec 2) it runs **Qwen4-35B-A3B Q4_K_M** at **56.1 tok/s**
 **83.6 tok/s** (structured) and **61.3 tok/s** (prose) decode, with **0% of experts read from the SSD**.
 Baseline without MTP: 43.9 / 51.9 / 51.5 tok/s.
 
-![RTX 3060 12 GB test bench](assets/rtx3060-12gb.jpg)
+<img src="assets/rtx3060-12gb.jpg" alt="ASUS GeForce RTX 3060 12 GB test bench" width="520">
 
 *Test bench: ASUS GeForce RTX 3060 12 GB (sm_86, 170 W), Xeon E5-2673 v3, 32 GB DDR4, Windows 10.*
 
