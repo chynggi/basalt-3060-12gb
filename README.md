@@ -137,9 +137,11 @@ arbitrary models, or expect official-release performance from a self-built pack.
 ## Community bench matrix
 
 Real machines, real numbers — one row per GPU/RAM/spec combination:
-[`bench-reports/`](bench-reports/README.md). Add yours via the
-[Bench report](.github/ISSUE_TEMPLATE/bench-report.yml) issue template or in
-Discussions → Bench results (enable Discussions in Settings first).
+[`bench-reports/`](bench-reports/README.md). Add yours with the
+[Bench report form](https://github.com/ildargiv/basalt-3060-12gb/issues/new?template=bench-report.yml)
+— the results live in the pinned [Bench matrix #1](https://github.com/ildargiv/basalt-3060-12gb/issues/1).
+Setups and "why doesn't mine start" go to
+[Discussions → Show and tell](https://github.com/ildargiv/basalt-3060-12gb/discussions/categories/show-and-tell).
 
 ## FAQ
 

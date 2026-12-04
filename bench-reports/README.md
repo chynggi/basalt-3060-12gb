@@ -11,8 +11,11 @@ Community-measured results for `basalt-3060-12gb`. The goal is simple: **one row
    bin\basalt-bench.exe --model <model.basalt> --gpu 0 ^
      -t conv,struct,prose -p 16384 --spec 2 --kv int8 --ram-reserve-mib 512 -o md
    ```
-2. Open a **Bench report** issue or post in **Discussions → Bench results**.
-3. Copy the row template below into a PR (or paste the numbers in the issue and a maintainer will add it).
+2. Open a **[Bench report issue](https://github.com/ildargiv/basalt-3060-12gb/issues/new?template=bench-report.yml)**
+   — it is a form, no markdown required. Paste the raw output.
+3. Your numbers get added to the table in
+   **[Bench matrix #1](https://github.com/ildargiv/basalt-3060-12gb/issues/1)**, which is pinned.
+   A PR with a row is also welcome, but the issue form is enough.
 
 ## Row template
 

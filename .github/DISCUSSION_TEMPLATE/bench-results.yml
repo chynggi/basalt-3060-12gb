@@ -7,6 +7,11 @@ body:
         Post your measured numbers for this fork (or a comparable Basalt sm_86 build).
         One run is fine — just mark it honestly. Raw `basalt-bench` output is ideal.
 
+        The consolidated table lives in the pinned
+        [Bench matrix #1](https://github.com/ildargiv/basalt-3060-12gb/issues/1). If you want your row
+        added there directly, the [Bench report issue form](https://github.com/ildargiv/basalt-3060-12gb/issues/new?template=bench-report.yml)
+        is the shorter path.
+
   - type: input
     id: gpu
     attributes:

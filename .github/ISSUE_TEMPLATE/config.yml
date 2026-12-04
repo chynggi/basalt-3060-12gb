@@ -1,8 +1,11 @@
 blank_issues_enabled: true
 contact_links:
-  - name: Bench results (Discussion)
-    url: https://github.com/ildargiv/basalt-3060-12gb/discussions/categories/bench-results
-    about: Post your GPU/RAM numbers in the Bench results discussion category.
+  - name: Bench matrix — current results and how to add a row
+    url: https://github.com/ildargiv/basalt-3060-12gb/issues/1
+    about: One row per real machine. Open a "Bench report (GPU journal)" issue to add yours.
+  - name: Show your setup (Discussions)
+    url: https://github.com/ildargiv/basalt-3060-12gb/discussions/categories/show-and-tell
+    about: Post your working 3060 build, config and quirks — or ask why yours does not start.
   - name: Upstream engine (jesdga95/basalt)
     url: https://github.com/jesdga95/basalt
     about: Engine bugs/features that are not specific to this sm_86 Windows fork.
