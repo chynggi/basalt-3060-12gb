@@ -1,16 +1,17 @@
 # Basalt 3060 12GB
 
-> Bản fork MIT sẵn dùng của engine Basalt cho một NVIDIA RTX 3060 12GB (Ampere, sm_86) với 32GB RAM. Chạy Qwen4-35B-A3B Q4_K_M ở 44-52 tok/s trên Windows: 39% chuyên gia trong VRAM, 0% đọc từ SSD.
+> Bản fork MIT của engine Basalt cho một NVIDIA RTX 3060 12GB (Ampere, sm_86) với 32GB RAM. Với MTP (spec 2) đạt 83.6 tok/s (struct) / 56.1 tok/s (conv) trên Windows; 0% đọc từ SSD.
 
 **Kết quả đo** — Thời gian từ engine qua basalt-bench, --spec 0, kv int8, n=1 mỗi bài.
 
 | test | tok/s | note |
 | --- | ---: | --- |
-| conv | 43.9 | 1,048 tokens |
-| struct | 51.9 | 7,230 tokens |
-| prose | 51.5 | 1,200 tokens |
+| conv (MTP spec 2) | 56.1 | 1,053 tokens, 75.6% accept |
+| struct (MTP spec 2) | 83.6 | 7,230 tokens, 87.6% accept |
+| prose (MTP spec 2) | 61.3 | 1,200 tokens, 70.9% accept |
+| conv (baseline spec 0) | 43.9 | 1,048 tokens |
 | prefill 4096 | 1,177 / 1,093 | engine / wall |
-| prefill 16384 | 2,165 / 1,920 | engine / wall |
+| prefill 16384 | 2,183 / 2,005 | engine / wall |
 
 ## Đây là gì
 

@@ -1,16 +1,17 @@
 # Basalt 3060 12GB
 
-> एक NVIDIA RTX 3060 12GB (Ampere, sm_86) और 32GB RAM के लिए तैयार MIT फोर्क। Windows पर Qwen4-35B-A3B Q4_K_M को 44-52 tok/s पर चलाता है: 39% एक्सपर्ट VRAM में, 0% SSD से पढ़े जाते हैं।
+> एक NVIDIA RTX 3060 12GB (Ampere, sm_86) और 32GB RAM के लिए MIT फोर्क। MTP (spec 2) के साथ Windows पर 83.6 tok/s (struct) / 56.1 tok/s (conv) तक; 0% SSD से पढ़ा जाता है।
 
 **मापे गए परिणाम** — basalt-bench इंजन टाइमिंग, --spec 0, kv int8, प्रति टेस्ट n=1।
 
 | test | tok/s | note |
 | --- | ---: | --- |
-| conv | 43.9 | 1,048 tokens |
-| struct | 51.9 | 7,230 tokens |
-| prose | 51.5 | 1,200 tokens |
+| conv (MTP spec 2) | 56.1 | 1,053 tokens, 75.6% accept |
+| struct (MTP spec 2) | 83.6 | 7,230 tokens, 87.6% accept |
+| prose (MTP spec 2) | 61.3 | 1,200 tokens, 70.9% accept |
+| conv (baseline spec 0) | 43.9 | 1,048 tokens |
 | prefill 4096 | 1,177 / 1,093 | engine / wall |
-| prefill 16384 | 2,165 / 1,920 | engine / wall |
+| prefill 16384 | 2,183 / 2,005 | engine / wall |
 
 ## यह क्या है
 

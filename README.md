@@ -2,9 +2,9 @@
 
 **Short answer:** this is a turnkey, MIT-licensed fork of the [Basalt](https://github.com/jesdga95/basalt)
 inference engine for **one NVIDIA RTX 3060 12 GB** (Ampere, `sm_86`) with **32 GB of RAM** on Windows.
-It runs **Qwen4-35B-A3B Q4_K_M** at **43.9 tok/s** (conversation), **51.9 tok/s** (structured) and
-**51.5 tok/s** (prose) decode, with **39% of the experts in VRAM, 61% in page-locked RAM and 0% read
-from the SSD**.
+With the MTP drafter (spec 2) it runs **Qwen4-35B-A3B Q4_K_M** at **56.1 tok/s** (conversation),
+**83.6 tok/s** (structured) and **61.3 tok/s** (prose) decode, with **0% of experts read from the SSD**.
+Baseline without MTP: 43.9 / 51.9 / 51.5 tok/s.
 
 - **Engine:** Basalt 0.6.2, self-built with MSVC 19.44 and CUDA 13.0.48 for `sm_86`.
 - **Model:** `Qwen4-35B-A3B` `UD-Q4_K_M` → `.basalt`, 33.37 GiB, 12 sections.
@@ -23,19 +23,30 @@ from the SSD**.
 ## Measured results
 
 Hardware: RTX 3060 12 GB (`sm_86`, 170 W limit), Intel Xeon E5-2673 v3 (12C/24T, AVX2, **no
-AVX-512**), 32 GB DDR4, Windows 10 19045, driver 616.92, CUDA 13.4. Command:
+AVX-512**), 32 GB DDR4, Windows 10 19045, driver 616.92, CUDA 13.4.
+
+### MTP (spec 2) — recommended
 
 ```bat
-bin\basalt-bench.exe --model models\Qwen4-35B-A3B-UD-Q4_K_M.basalt --gpu 0 ^
-  -t conv,struct,prose -p 16384 --spec 0 --kv int8 --ram-reserve-mib 512 -o md
+bin\basalt-bench.exe --model models\Qwen4-35B-A3B-UD-Q4_K_M-MTP.basalt --gpu 0 ^
+  -t conv,struct,prose -p 16384 --spec 2 --kv int8 --ram-reserve-mib 512 -o md
 ```
 
 | Test | tok/s | Note |
 | --- | ---: | --- |
-| decode `conv` | **43.9** | 1,048 generated, idle host |
+| decode `conv` | **56.1** | 1,053 generated, 75.6% accept, draft 1.06 |
+| decode `struct` | **83.6** | 7,230 generated, 87.6% accept, draft 1.65 |
+| decode `prose` | **61.3** | 1,200 generated, 70.9% accept, draft 0.93 |
+| prefill 16,384 | **2,183** engine / 2,005 wall | 16,676 prompt tokens |
+
+### Baseline (spec 0, no MTP)
+
+| Test | tok/s | Note |
+| --- | ---: | --- |
+| decode `conv` | **43.9** | 1,048 generated |
 | decode `struct` | **51.9** | 7,230 generated |
 | decode `prose` | **51.5** | 1,200 generated |
-| prefill 4,096 | **1,177** engine / 1,093 wall | 4,191 prompt tokens, 0 reused |
+| prefill 4,096 | **1,177** engine / 1,093 wall | 4,191 prompt tokens |
 | prefill 16,384 | **2,165** engine / 1,920 wall | 16,676 prompt tokens |
 
 Expert placement during decode:

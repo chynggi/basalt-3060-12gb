@@ -1,16 +1,17 @@
 # Basalt 3060 12GB
 
-> Ein sofort nutzbarer MIT-Fork der Basalt-Inferenz-Engine für eine NVIDIA RTX 3060 12GB (Ampere, sm_86) mit 32GB RAM. Er betreibt Qwen4-35B-A3B Q4_K_M unter Windows mit 44-52 tok/s: 39% der Experten in VRAM, 0% vom SSD gelesen.
+> MIT-Fork der Basalt-Engine für eine NVIDIA RTX 3060 12GB (Ampere, sm_86) mit 32GB RAM. Mit MTP (spec 2) erreicht er bis zu 83.6 tok/s (struct) / 56.1 tok/s (conv) unter Windows; 0% vom SSD gelesen.
 
 **Gemessene Ergebnisse** — Engine-Zeiten aus basalt-bench, --spec 0, kv int8, n=1 je Test.
 
 | test | tok/s | note |
 | --- | ---: | --- |
-| conv | 43.9 | 1,048 tokens |
-| struct | 51.9 | 7,230 tokens |
-| prose | 51.5 | 1,200 tokens |
+| conv (MTP spec 2) | 56.1 | 1,053 tokens, 75.6% accept |
+| struct (MTP spec 2) | 83.6 | 7,230 tokens, 87.6% accept |
+| prose (MTP spec 2) | 61.3 | 1,200 tokens, 70.9% accept |
+| conv (baseline spec 0) | 43.9 | 1,048 tokens |
 | prefill 4096 | 1,177 / 1,093 | engine / wall |
-| prefill 16384 | 2,165 / 1,920 | engine / wall |
+| prefill 16384 | 2,183 / 2,005 | engine / wall |
 
 ## Was das ist
 

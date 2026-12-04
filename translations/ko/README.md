@@ -1,16 +1,17 @@
 # Basalt 3060 12GB
 
-> NVIDIA RTX 3060 12GB(Ampere, sm_86) 한 장과 32GB RAM을 위한 바로 쓰는 MIT 포크입니다. Windows에서 Qwen4-35B-A3B Q4_K_M을 44-52 tok/s로 실행하며, 전문가의 39%는 VRAM에, 0%는 SSD에서 읽습니다.
+> NVIDIA RTX 3060 12GB(Ampere, sm_86) 한 장과 32GB RAM용 MIT 포크입니다. MTP(spec 2)로 Windows에서 최대 83.6 tok/s(struct) / 56.1 tok/s(conv)를 달성하며 SSD 읽기는 0%입니다。
 
 **측정 결과** — basalt-bench 엔진 타이밍, --spec 0, kv int8, 테스트당 n=1.
 
 | test | tok/s | note |
 | --- | ---: | --- |
-| conv | 43.9 | 1,048 tokens |
-| struct | 51.9 | 7,230 tokens |
-| prose | 51.5 | 1,200 tokens |
+| conv (MTP spec 2) | 56.1 | 1,053 tokens, 75.6% accept |
+| struct (MTP spec 2) | 83.6 | 7,230 tokens, 87.6% accept |
+| prose (MTP spec 2) | 61.3 | 1,200 tokens, 70.9% accept |
+| conv (baseline spec 0) | 43.9 | 1,048 tokens |
 | prefill 4096 | 1,177 / 1,093 | engine / wall |
-| prefill 16384 | 2,165 / 1,920 | engine / wall |
+| prefill 16384 | 2,183 / 2,005 | engine / wall |
 
 ## 무엇인가
 

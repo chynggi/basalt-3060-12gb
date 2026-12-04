@@ -1,16 +1,17 @@
 # Basalt 3060 12GB
 
-> 面向单张 NVIDIA RTX 3060 12GB（Ampere，sm_86）与 32GB 内存的开箱即用 MIT 分支。在 Windows 上以 44-52 tok/s 解码 Qwen4-35B-A3B Q4_K_M：39% 专家权重驻留显存，0% 从 SSD 读取。
+> 面向单张 NVIDIA RTX 3060 12GB（Ampere，sm_86）与 32GB 内存的开箱即用 MIT 分支。启用 MTP（spec 2）后在 Windows 上最高 83.6 tok/s（struct）/ 56.1 tok/s（对话），0% 从 SSD 读取。
 
 **实测结果** — 数据来自 basalt-bench 引擎计时，--spec 0，kv int8，每项 n=1。
 
 | test | tok/s | note |
 | --- | ---: | --- |
-| conv | 43.9 | 1,048 tokens |
-| struct | 51.9 | 7,230 tokens |
-| prose | 51.5 | 1,200 tokens |
+| conv (MTP spec 2) | 56.1 | 1,053 tokens, 75.6% accept |
+| struct (MTP spec 2) | 83.6 | 7,230 tokens, 87.6% accept |
+| prose (MTP spec 2) | 61.3 | 1,200 tokens, 70.9% accept |
+| conv (baseline spec 0) | 43.9 | 1,048 tokens |
 | prefill 4096 | 1,177 / 1,093 | engine / wall |
-| prefill 16384 | 2,165 / 1,920 | engine / wall |
+| prefill 16384 | 2,183 / 2,005 | engine / wall |
 
 ## 这是什么
 

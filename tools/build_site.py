@@ -29,26 +29,27 @@ OG = {
 
 # Numbers are identical in every language (they are measurements, not prose).
 ROWS = [
-    ("conv", "43.9", "1,048 tokens"),
-    ("struct", "51.9", "7,230 tokens"),
-    ("prose", "51.5", "1,200 tokens"),
+    ("conv (MTP spec 2)", "56.1", "1,053 tokens, 75.6% accept"),
+    ("struct (MTP spec 2)", "83.6", "7,230 tokens, 87.6% accept"),
+    ("prose (MTP spec 2)", "61.3", "1,200 tokens, 70.9% accept"),
+    ("conv (baseline spec 0)", "43.9", "1,048 tokens"),
     ("prefill 4096", "1,177 / 1,093", "engine / wall"),
-    ("prefill 16384", "2,165 / 1,920", "engine / wall"),
+    ("prefill 16384", "2,183 / 2,005", "engine / wall"),
 ]
 
 LANG = {
 "en": dict(
     name="English", dir="ltr",
-    title="Basalt on one RTX 3060 12GB: Qwen4-35B-A3B at 44-52 tok/s",
-    desc="MIT fork of Basalt for a single RTX 3060 12GB and 32GB RAM on Windows: sm_86 build, Qwen4-35B-A3B Q4_K_M, 44-52 tok/s decode, measured numbers.",
+    title="Basalt on RTX 3060 12GB: Qwen4-35B-A3B up to 84 tok/s",
+    desc="MIT fork of Basalt for one RTX 3060 12GB and 32GB RAM on Windows: sm_86, Qwen4-35B-A3B Q4_K_M + MTP, up to 83.6 tok/s decode, measured numbers.",
     h1="Basalt 3060 12GB",
-    lead="A turnkey, MIT-licensed fork of the Basalt inference engine for one NVIDIA RTX 3060 12GB (Ampere, sm_86) with 32GB of RAM. It runs Qwen4-35B-A3B Q4_K_M at 44-52 tok/s decode on Windows, with 39% of the experts in VRAM and 0% streamed from the SSD.",
+    lead="A turnkey, MIT-licensed fork of the Basalt inference engine for one NVIDIA RTX 3060 12GB (Ampere, sm_86) with 32GB of RAM. With the MTP drafter (spec 2) it runs Qwen4-35B-A3B Q4_K_M at up to 83.6 tok/s struct / 56.1 tok/s conv on Windows, with 0% of experts read from the SSD.",
     what_h="What it is", what=[
         "The sm_86 port comes from giocom/basalt-3060X2 (branch sm86-rtx3060, commit 6b354c3), validated there on 2x RTX 3060 + 125GB RAM.",
         "This fork adds a native Windows MSVC build script, one-card configs, a Qwen4 GGUF converter, and measured numbers for a single card.",
         "Engine 0.6.2, CUDA 13.0.48, MSVC 19.44, C++/CUDA, MIT license. No model weights are shipped.",
     ],
-    perf_h="Measured results", perf_caption="Engine timings from basalt-bench, --spec 0, kv int8, n=1 per fixture.",
+    perf_h="Measured results", perf_caption="Engine timings from basalt-bench, kv int8, n=1 per fixture. MTP = speculative decoding (spec 2, sweet spot).",
     req_h="Requirements", req=[
         "Windows 10/11 x64 with an NVIDIA driver that supports CUDA 13 (tested: 616.92).",
         "CUDA 13 runtime DLLs cublas64_13.dll and cublasLt64_13.dll, plus the VC++ 2015-2022 x64 runtime.",
@@ -62,17 +63,18 @@ LANG = {
     links_h="Links", canon="English is the canonical version of this page.",
     faq_h="FAQ", faq=[
         ("Does Qwen4-35B-A3B fit on a 12GB card?", "Not in VRAM alone. With this fork the experts are split 39% VRAM / 61% page-locked RAM, and nothing is read from the SSD during decode."),
-        ("What decode speed should I expect?", "43.9 tok/s on the conv fixture, 51.9 on struct and 51.5 on prose, measured with --spec 0 and kv int8 on one RTX 3060 12GB with 32GB RAM."),
-        ("Why is --spec 8 slower without a drafter?", "An empty verify window costs about 3.7x: 11.77 tok/s instead of ~44. Use --spec 0 for a baseline, and --spec 4/8 only with an MTP pack."),
+        ("What decode speed should I expect?", "With the MTP pack at spec 2: 56.1 tok/s conv, 83.6 tok/s struct, 61.3 tok/s prose (n=1). Baseline without MTP (spec 0): 43.9 / 51.9 / 51.5 tok/s. Measured on one RTX 3060 12GB with 32GB RAM, kv int8."),
+        ("Why is --spec 8 slower without a drafter?", "An empty verify window costs about 3.7x: 11.77 tok/s instead of ~44. Use --spec 0 for a baseline, and --spec 2/4/8 only with an MTP pack."),
+        ("Which spec window is best?", "On this machine spec 2 was the sweet spot (best overall). Spec 3 was close on struct, spec 4 hurt conv. Always measure on your workload."),
         ("Is this the official Basalt build?", "No. It is an MIT fork of giocom/basalt-3060X2, which ports upstream Basalt to sm_86. Self-built binaries and packs are slower than official .basalt releases."),
     ],
 ),
 "zh-Hans": dict(
     name="简体中文", dir="ltr",
-    title="单卡 RTX 3060 12GB 跑 Basalt：Qwen4-35B-A3B 达 44-52 tok/s",
-    desc="面向单张 RTX 3060 12GB 与 32GB 内存的 MIT 许可 Basalt 分支：sm_86 原生构建、Qwen4-35B-A3B Q4_K_M、44-52 tok/s，数据可复现。",
+    title="单卡 RTX 3060 12GB 跑 Basalt：Qwen4-35B-A3B 最高 84 tok/s",
+    desc="面向单张 RTX 3060 12GB 与 32GB 内存的 MIT 许可 Basalt 分支：sm_86、Qwen4-35B-A3B Q4_K_M + MTP，最高 83.6 tok/s，数据可复现。",
     h1="Basalt 3060 12GB",
-    lead="面向单张 NVIDIA RTX 3060 12GB（Ampere，sm_86）与 32GB 内存的开箱即用 MIT 分支。在 Windows 上以 44-52 tok/s 解码 Qwen4-35B-A3B Q4_K_M：39% 专家权重驻留显存，0% 从 SSD 读取。",
+    lead="面向单张 NVIDIA RTX 3060 12GB（Ampere，sm_86）与 32GB 内存的开箱即用 MIT 分支。启用 MTP（spec 2）后在 Windows 上最高 83.6 tok/s（struct）/ 56.1 tok/s（对话），0% 从 SSD 读取。",
     what_h="这是什么", what=[
         "sm_86 移植来自 giocom/basalt-3060X2（分支 sm86-rtx3060，提交 6b354c3），已在 2 张 3060 + 125GB 内存上验证。",
         "本分支新增 Windows 原生 MSVC 构建脚本、单卡配置、Qwen4 GGUF 转换器和单卡实测数据。",
@@ -93,10 +95,10 @@ LANG = {
 ),
 "hi": dict(
     name="हिन्दी", dir="ltr",
-    title="एक RTX 3060 12GB पर Basalt: Qwen4-35B-A3B, 44-52 tok/s",
-    desc="एक RTX 3060 12GB और 32GB RAM के लिए MIT लाइसेंस वाला Basalt फोर्क: sm_86 बिल्ड, Qwen4-35B-A3B Q4_K_M, 44-52 tok/s, मापे गए आंकड़े।",
+    title="RTX 3060 12GB पर Basalt: Qwen4-35B-A3B, 84 tok/s तक",
+    desc="एक RTX 3060 12GB और 32GB RAM के लिए MIT लाइसेंस वाला Basalt फोर्क: sm_86, Qwen4-35B-A3B Q4_K_M + MTP, 83.6 tok/s तक, मापे गए आंकड़े।",
     h1="Basalt 3060 12GB",
-    lead="एक NVIDIA RTX 3060 12GB (Ampere, sm_86) और 32GB RAM के लिए तैयार MIT फोर्क। Windows पर Qwen4-35B-A3B Q4_K_M को 44-52 tok/s पर चलाता है: 39% एक्सपर्ट VRAM में, 0% SSD से पढ़े जाते हैं।",
+    lead="एक NVIDIA RTX 3060 12GB (Ampere, sm_86) और 32GB RAM के लिए MIT फोर्क। MTP (spec 2) के साथ Windows पर 83.6 tok/s (struct) / 56.1 tok/s (conv) तक; 0% SSD से पढ़ा जाता है।",
     what_h="यह क्या है", what=[
         "sm_86 पोर्ट giocom/basalt-3060X2 (ब्रांच sm86-rtx3060, कमिट 6b354c3) से है, जहाँ इसे 2x RTX 3060 + 125GB RAM पर जाँचा गया।",
         "यह फोर्क Windows MSVC बिल्ड स्क्रिप्ट, सिंगल-कार्ड कॉन्फ़िग, Qwen4 GGUF कन्वर्टर और मापे गए आंकड़े जोड़ता है।",
@@ -117,10 +119,10 @@ LANG = {
 ),
 "es": dict(
     name="Español", dir="ltr",
-    title="Basalt en una RTX 3060 12GB: Qwen4-35B-A3B a 44-52 tok/s",
-    desc="Fork MIT de Basalt para una RTX 3060 12GB y 32GB de RAM en Windows: build sm_86, Qwen4-35B-A3B Q4_K_M, 44-52 tok/s, cifras medidas.",
+    title="Basalt en RTX 3060 12GB: Qwen4-35B-A3B hasta 84 tok/s",
+    desc="Fork MIT de Basalt para una RTX 3060 12GB y 32GB de RAM en Windows: sm_86, Qwen4-35B-A3B Q4_K_M + MTP, hasta 83.6 tok/s, cifras medidas.",
     h1="Basalt 3060 12GB",
-    lead="Un fork listo para usar, con licencia MIT, del motor Basalt para una NVIDIA RTX 3060 12GB (Ampere, sm_86) con 32GB de RAM. Ejecuta Qwen4-35B-A3B Q4_K_M a 44-52 tok/s en Windows: 39% de los expertos en VRAM y 0% leídos del SSD.",
+    lead="Un fork MIT listo para usar del motor Basalt para una NVIDIA RTX 3060 12GB (Ampere, sm_86) con 32GB de RAM. Con MTP (spec 2) alcanza hasta 83.6 tok/s (struct) / 56.1 tok/s (conv) en Windows; 0% leído del SSD.",
     what_h="Qué es", what=[
         "El port a sm_86 viene de giocom/basalt-3060X2 (rama sm86-rtx3060, commit 6b354c3), validado allí en 2x RTX 3060 + 125GB de RAM.",
         "Este fork añade un script de compilación MSVC nativo para Windows, configuraciones de una tarjeta, un conversor GGUF de Qwen4 y cifras medidas.",
@@ -141,10 +143,10 @@ LANG = {
 ),
 "ar": dict(
     name="العربية", dir="rtl",
-    title="Basalt على بطاقة RTX 3060 12GB واحدة: Qwen4-35B-A3B بسرعة 44-52 tok/s",
-    desc="نسخة MIT من محرك Basalt لبطاقة RTX 3060 12GB و32GB ذاكرة على Windows: بناء sm_86، Qwen4-35B-A3B Q4_K_M، 44-52 tok/s، أرقام مقيسة.",
+    title="Basalt على RTX 3060 12GB: Qwen4-35B-A3B حتى 84 tok/s",
+    desc="نسخة MIT من محرك Basalt لبطاقة RTX 3060 12GB و32GB ذاكرة على Windows: sm_86، Qwen4-35B-A3B Q4_K_M + MTP، حتى 83.6 tok/s، أرقام مقيسة.",
     h1="Basalt 3060 12GB",
-    lead="نسخة جاهزة برخصة MIT من محرك Basalt لبطاقة NVIDIA RTX 3060 12GB واحدة (Ampere، sm_86) مع 32GB ذاكرة. تشغّل Qwen4-35B-A3B Q4_K_M بسرعة 44-52 tok/s على Windows: 39% من الخبراء في VRAM و0% تُقرأ من SSD.",
+    lead="نسخة MIT من محرك Basalt لبطاقة NVIDIA RTX 3060 12GB (Ampere، sm_86) مع 32GB ذاكرة. مع MTP (spec 2) تصل إلى 83.6 tok/s (struct) / 56.1 tok/s (conv) على Windows؛ 0% قراءة من SSD.",
     what_h="ما هذا", what=[
         "منفذ sm_86 مأخوذ من giocom/basalt-3060X2 (فرع sm86-rtx3060، التزام 6b354c3)، وقد جُرّب هناك على بطاقتين و125GB ذاكرة.",
         "تضيف هذه النسخة سكربت بناء MSVC أصليًا لويندوز، وإعدادات لبطاقة واحدة، ومحوّل GGUF لـ Qwen4، وأرقامًا مقيسة.",
@@ -165,10 +167,10 @@ LANG = {
 ),
 "pt": dict(
     name="Português", dir="ltr",
-    title="Basalt em uma RTX 3060 12GB: Qwen4-35B-A3B a 44-52 tok/s",
-    desc="Fork MIT do Basalt para uma RTX 3060 12GB e 32GB de RAM no Windows: build sm_86, Qwen4-35B-A3B Q4_K_M, 44-52 tok/s, números medidos.",
+    title="Basalt em RTX 3060 12GB: Qwen4-35B-A3B até 84 tok/s",
+    desc="Fork MIT do Basalt para uma RTX 3060 12GB e 32GB de RAM no Windows: sm_86, Qwen4-35B-A3B Q4_K_M + MTP, até 83.6 tok/s, números medidos.",
     h1="Basalt 3060 12GB",
-    lead="Um fork pronto para usar, com licença MIT, do motor Basalt para uma NVIDIA RTX 3060 12GB (Ampere, sm_86) com 32GB de RAM. Roda Qwen4-35B-A3B Q4_K_M a 44-52 tok/s no Windows: 39% dos especialistas na VRAM e 0% lidos do SSD.",
+    lead="Fork MIT pronto para usar do motor Basalt para uma NVIDIA RTX 3060 12GB (Ampere, sm_86) com 32GB de RAM. Com MTP (spec 2) chega a 83.6 tok/s (struct) / 56.1 tok/s (conv) no Windows; 0% lido do SSD.",
     what_h="O que é", what=[
         "O port para sm_86 vem de giocom/basalt-3060X2 (branch sm86-rtx3060, commit 6b354c3), validado lá em 2x RTX 3060 + 125GB de RAM.",
         "Este fork adiciona script de build MSVC nativo para Windows, configs de uma placa, conversor GGUF do Qwen4 e números medidos.",
@@ -189,10 +191,10 @@ LANG = {
 ),
 "ru": dict(
     name="Русский", dir="ltr",
-    title="Basalt на одной RTX 3060 12GB: Qwen4-35B-A3B, 44-52 ток/с",
-    desc="MIT-форк Basalt для одной RTX 3060 12GB и 32 ГБ ОЗУ под Windows: сборка sm_86, Qwen4-35B-A3B Q4_K_M, 44-52 ток/с, измеренные цифры.",
+    title="Basalt на RTX 3060 12GB: Qwen4-35B-A3B до 84 ток/с",
+    desc="MIT-форк Basalt для одной RTX 3060 12GB и 32 ГБ ОЗУ под Windows: sm_86, Qwen4-35B-A3B Q4_K_M + MTP, до 83.6 ток/с, измеренные цифры.",
     h1="Basalt 3060 12GB",
-    lead="Готовый MIT-форк движка Basalt для одной NVIDIA RTX 3060 12GB (Ampere, sm_86) с 32 ГБ ОЗУ. Запускает Qwen4-35B-A3B Q4_K_M на 44-52 ток/с под Windows: 39% экспертов в VRAM, 0% читается с SSD.",
+    lead="Готовый MIT-форк движка Basalt для одной NVIDIA RTX 3060 12GB (Ampere, sm_86) с 32 ГБ ОЗУ. С MTP-драфтером (spec 2) выдаёт до 83.6 ток/с (struct) / 56.1 ток/с (chat) под Windows; 0% экспертов читается с SSD.",
     what_h="Что это", what=[
         "Порт sm_86 взят из giocom/basalt-3060X2 (ветка sm86-rtx3060, коммит 6b354c3), где он проверен на 2x RTX 3060 и 125 ГБ ОЗУ.",
         "Этот форк добавляет нативную сборку MSVC для Windows, конфиги на одну карту, конвертер GGUF Qwen4 и измеренные цифры.",
@@ -213,10 +215,10 @@ LANG = {
 ),
 "ja": dict(
     name="日本語", dir="ltr",
-    title="RTX 3060 12GB 1枚で Basalt: Qwen4-35B-A3B が 44-52 tok/s",
-    desc="RTX 3060 12GB と 32GB メモリ向け MIT ライセンスの Basalt フォーク。sm_86 ビルド、Qwen4-35B-A3B Q4_K_M、44-52 tok/s、実測値。",
+    title="RTX 3060 12GB 1枚で Basalt: Qwen4-35B-A3B 最大 84 tok/s",
+    desc="RTX 3060 12GB と 32GB メモリ向け MIT ライセンスの Basalt フォーク。sm_86、Qwen4-35B-A3B Q4_K_M + MTP、最大 83.6 tok/s、実測値。",
     h1="Basalt 3060 12GB",
-    lead="NVIDIA RTX 3060 12GB（Ampere、sm_86）1枚と 32GB メモリ向けの、すぐ使える MIT フォークです。Windows 上で Qwen4-35B-A3B Q4_K_M を 44-52 tok/s でデコードし、専門家の 39% を VRAM に、0% を SSD から読みます。",
+    lead="NVIDIA RTX 3060 12GB（Ampere、sm_86）1枚と 32GB メモリ向けの MIT フォークです。MTP（spec 2）で Windows 上 Qwen4-35B-A3B Q4_K_M を最大 83.6 tok/s（struct）/ 56.1 tok/s（conv）で実行し、SSD からの読み取りは 0% です。",
     what_h="概要", what=[
         "sm_86 対応は giocom/basalt-3060X2（ブランチ sm86-rtx3060、コミット 6b354c3）由来で、2x RTX 3060 + 125GB メモリで検証済みです。",
         "このフォークは Windows ネイティブの MSVC ビルド、1枚用設定、Qwen4 GGUF 変換、実測値を追加します。",
@@ -237,10 +239,10 @@ LANG = {
 ),
 "fr": dict(
     name="Français", dir="ltr",
-    title="Basalt sur une RTX 3060 12GB : Qwen4-35B-A3B à 44-52 tok/s",
-    desc="Fork MIT de Basalt pour une RTX 3060 12GB et 32GB de RAM sous Windows : build sm_86, Qwen4-35B-A3B Q4_K_M, 44-52 tok/s, chiffres mesurés.",
+    title="Basalt sur RTX 3060 12GB : Qwen4-35B-A3B jusqu'à 84 tok/s",
+    desc="Fork MIT de Basalt pour une RTX 3060 12GB et 32GB de RAM sous Windows : sm_86, Qwen4-35B-A3B Q4_K_M + MTP, jusqu'à 83.6 tok/s, chiffres mesurés.",
     h1="Basalt 3060 12GB",
-    lead="Un fork prêt à l'emploi, sous licence MIT, du moteur Basalt pour une NVIDIA RTX 3060 12GB (Ampere, sm_86) avec 32GB de RAM. Il fait tourner Qwen4-35B-A3B Q4_K_M à 44-52 tok/s sous Windows : 39% des experts en VRAM, 0% lus depuis le SSD.",
+    lead="Fork MIT prêt à l'emploi du moteur Basalt pour une NVIDIA RTX 3060 12GB (Ampere, sm_86) avec 32GB de RAM. Avec MTP (spec 2) il atteint 83.6 tok/s (struct) / 56.1 tok/s (conv) sous Windows ; 0% lu depuis le SSD.",
     what_h="Présentation", what=[
         "Le port sm_86 vient de giocom/basalt-3060X2 (branche sm86-rtx3060, commit 6b354c3), validé là-bas sur 2x RTX 3060 + 125GB de RAM.",
         "Ce fork ajoute un script de build MSVC natif Windows, des configs mono-carte, un convertisseur GGUF Qwen4 et des chiffres mesurés.",
@@ -261,10 +263,10 @@ LANG = {
 ),
 "de": dict(
     name="Deutsch", dir="ltr",
-    title="Basalt auf einer RTX 3060 12GB: Qwen4-35B-A3B mit 44-52 tok/s",
-    desc="MIT-Fork von Basalt für eine RTX 3060 12GB und 32GB RAM unter Windows: sm_86-Build, Qwen4-35B-A3B Q4_K_M, 44-52 tok/s, gemessene Werte.",
+    title="Basalt auf RTX 3060 12GB: Qwen4-35B-A3B bis 84 tok/s",
+    desc="MIT-Fork von Basalt für eine RTX 3060 12GB und 32GB RAM unter Windows: sm_86, Qwen4-35B-A3B Q4_K_M + MTP, bis 83.6 tok/s, gemessene Werte.",
     h1="Basalt 3060 12GB",
-    lead="Ein sofort nutzbarer MIT-Fork der Basalt-Inferenz-Engine für eine NVIDIA RTX 3060 12GB (Ampere, sm_86) mit 32GB RAM. Er betreibt Qwen4-35B-A3B Q4_K_M unter Windows mit 44-52 tok/s: 39% der Experten in VRAM, 0% vom SSD gelesen.",
+    lead="MIT-Fork der Basalt-Engine für eine NVIDIA RTX 3060 12GB (Ampere, sm_86) mit 32GB RAM. Mit MTP (spec 2) erreicht er bis zu 83.6 tok/s (struct) / 56.1 tok/s (conv) unter Windows; 0% vom SSD gelesen.",
     what_h="Was das ist", what=[
         "Der sm_86-Port stammt aus giocom/basalt-3060X2 (Branch sm86-rtx3060, Commit 6b354c3) und wurde dort auf 2x RTX 3060 + 125GB RAM geprüft.",
         "Dieser Fork ergänzt ein natives Windows-MSVC-Buildskript, Ein-Karten-Configs, einen Qwen4-GGUF-Konverter und Messwerte.",
@@ -285,10 +287,10 @@ LANG = {
 ),
 "id": dict(
     name="Bahasa Indonesia", dir="ltr",
-    title="Basalt di satu RTX 3060 12GB: Qwen4-35B-A3B 44-52 tok/s",
-    desc="Fork MIT Basalt untuk satu RTX 3060 12GB dan 32GB RAM di Windows: build sm_86, Qwen4-35B-A3B Q4_K_M, 44-52 tok/s, angka terukur.",
+    title="Basalt di RTX 3060 12GB: Qwen4-35B-A3B hingga 84 tok/s",
+    desc="Fork MIT Basalt untuk satu RTX 3060 12GB dan 32GB RAM di Windows: sm_86, Qwen4-35B-A3B Q4_K_M + MTP, hingga 83.6 tok/s, angka terukur.",
     h1="Basalt 3060 12GB",
-    lead="Fork MIT siap pakai dari mesin inferensi Basalt untuk satu NVIDIA RTX 3060 12GB (Ampere, sm_86) dengan 32GB RAM. Menjalankan Qwen4-35B-A3B Q4_K_M pada 44-52 tok/s di Windows: 39% pakar di VRAM dan 0% dibaca dari SSD.",
+    lead="Fork MIT Basalt untuk satu NVIDIA RTX 3060 12GB (Ampere, sm_86) dengan 32GB RAM. Dengan MTP (spec 2) mencapai 83.6 tok/s (struct) / 56.1 tok/s (conv) di Windows; 0% dibaca dari SSD.",
     what_h="Apa ini", what=[
         "Port sm_86 berasal dari giocom/basalt-3060X2 (branch sm86-rtx3060, commit 6b354c3), diuji di sana pada 2x RTX 3060 + 125GB RAM.",
         "Fork ini menambahkan skrip build MSVC native Windows, konfigurasi satu kartu, konverter GGUF Qwen4, dan angka terukur.",
@@ -309,10 +311,10 @@ LANG = {
 ),
 "bn": dict(
     name="বাংলা", dir="ltr",
-    title="একটি RTX 3060 12GB-তে Basalt: Qwen4-35B-A3B, 44-52 tok/s",
-    desc="একটি RTX 3060 12GB ও 32GB RAM-এর জন্য MIT লাইসেন্সের Basalt ফর্ক: sm_86 বিল্ড, Qwen4-35B-A3B Q4_K_M, 44-52 tok/s, মাপা সংখ্যা।",
+    title="RTX 3060 12GB-তে Basalt: Qwen4-35B-A3B, 84 tok/s পর্যন্ত",
+    desc="একটি RTX 3060 12GB ও 32GB RAM-এর জন্য MIT Basalt ফর্ক: sm_86, Qwen4-35B-A3B Q4_K_M + MTP, 83.6 tok/s পর্যন্ত, মাপা সংখ্যা।",
     h1="Basalt 3060 12GB",
-    lead="একটি NVIDIA RTX 3060 12GB (Ampere, sm_86) ও 32GB RAM-এর জন্য প্রস্তুত MIT ফর্ক। Windows-এ Qwen4-35B-A3B Q4_K_M চালায় 44-52 tok/s-এ: 39% এক্সপার্ট VRAM-এ, 0% SSD থেকে পড়া হয়।",
+    lead="একটি NVIDIA RTX 3060 12GB (Ampere, sm_86) ও 32GB RAM-এর জন্য MIT ফর্ক। MTP (spec 2) সহ Windows-এ 83.6 tok/s (struct) / 56.1 tok/s (conv) পর্যন্ত; 0% SSD থেকে পড়া হয়।",
     what_h="এটি কী", what=[
         "sm_86 পোর্টটি giocom/basalt-3060X2 (ব্রাঞ্চ sm86-rtx3060, কমিট 6b354c3) থেকে, যা 2x RTX 3060 + 125GB RAM-এ যাচাই করা হয়েছে।",
         "এই ফর্ক Windows MSVC বিল্ড স্ক্রিপ্ট, এক-কার্ড কনফিগ, Qwen4 GGUF কনভার্টার ও মাপা সংখ্যা যোগ করে।",
@@ -333,10 +335,10 @@ LANG = {
 ),
 "ur": dict(
     name="اردو", dir="rtl",
-    title="ایک RTX 3060 12GB پر Basalt: Qwen4-35B-A3B، 44-52 tok/s",
-    desc="ایک RTX 3060 12GB اور 32GB RAM کے لیے MIT لائسنس والا Basalt فورک: sm_86 بلڈ، Qwen4-35B-A3B Q4_K_M، 44-52 tok/s، ماپے گئے اعداد۔",
+    title="RTX 3060 12GB پر Basalt: Qwen4-35B-A3B، 84 tok/s تک",
+    desc="ایک RTX 3060 12GB اور 32GB RAM کے لیے MIT Basalt فورک: sm_86، Qwen4-35B-A3B Q4_K_M + MTP، 83.6 tok/s تک، ماپے گئے اعداد۔",
     h1="Basalt 3060 12GB",
-    lead="ایک NVIDIA RTX 3060 12GB (Ampere، sm_86) اور 32GB RAM کے لیے تیار MIT فورک۔ Windows پر Qwen4-35B-A3B Q4_K_M کو 44-52 tok/s پر چلاتا ہے: 39% ماہر VRAM میں، 0% SSD سے پڑھے جاتے ہیں۔",
+    lead="ایک NVIDIA RTX 3060 12GB (Ampere، sm_86) اور 32GB RAM کے لیے MIT فورک۔ MTP (spec 2) کے ساتھ Windows پر 83.6 tok/s (struct) / 56.1 tok/s (conv) تک؛ 0% SSD سے پڑھا جاتا ہے۔",
     what_h="یہ کیا ہے", what=[
         "sm_86 پورٹ giocom/basalt-3060X2 (برانچ sm86-rtx3060، کمٹ 6b354c3) سے ہے، جہاں اسے 2x RTX 3060 + 125GB RAM پر جانچا گیا۔",
         "یہ فورک Windows MSVC بلڈ اسکرپٹ، سنگل کارڈ کنفگ، Qwen4 GGUF کنورٹر اور ماپے گئے اعداد شامل کرتا ہے۔",
@@ -357,10 +359,10 @@ LANG = {
 ),
 "ko": dict(
     name="한국어", dir="ltr",
-    title="RTX 3060 12GB 한 장으로 Basalt: Qwen4-35B-A3B 44-52 tok/s",
-    desc="RTX 3060 12GB와 32GB RAM을 위한 MIT Basalt 포크: sm_86 빌드, Qwen4-35B-A3B Q4_K_M, 44-52 tok/s, 측정값.",
+    title="RTX 3060 12GB 한 장으로 Basalt: Qwen4-35B-A3B 최대 84 tok/s",
+    desc="RTX 3060 12GB와 32GB RAM을 위한 MIT Basalt 포크: sm_86, Qwen4-35B-A3B Q4_K_M + MTP, 최대 83.6 tok/s, 측정값。",
     h1="Basalt 3060 12GB",
-    lead="NVIDIA RTX 3060 12GB(Ampere, sm_86) 한 장과 32GB RAM을 위한 바로 쓰는 MIT 포크입니다. Windows에서 Qwen4-35B-A3B Q4_K_M을 44-52 tok/s로 실행하며, 전문가의 39%는 VRAM에, 0%는 SSD에서 읽습니다.",
+    lead="NVIDIA RTX 3060 12GB(Ampere, sm_86) 한 장과 32GB RAM용 MIT 포크입니다. MTP(spec 2)로 Windows에서 최대 83.6 tok/s(struct) / 56.1 tok/s(conv)를 달성하며 SSD 읽기는 0%입니다。",
     what_h="무엇인가", what=[
         "sm_86 포팅은 giocom/basalt-3060X2(브랜치 sm86-rtx3060, 커밋 6b354c3)에서 왔고, 2x RTX 3060 + 125GB RAM에서 검증되었습니다.",
         "이 포크는 Windows 네이티브 MSVC 빌드 스크립트, 단일 카드 설정, Qwen4 GGUF 변환기, 측정값을 추가합니다.",
@@ -381,10 +383,10 @@ LANG = {
 ),
 "tr": dict(
     name="Türkçe", dir="ltr",
-    title="Tek RTX 3060 12GB'de Basalt: Qwen4-35B-A3B 44-52 tok/s",
-    desc="Tek RTX 3060 12GB ve 32GB RAM için MIT lisanslı Basalt çatalı: sm_86 derlemesi, Qwen4-35B-A3B Q4_K_M, 44-52 tok/s, ölçülen değerler.",
+    title="Tek RTX 3060 12GB'de Basalt: Qwen4-35B-A3B 84 tok/s'ye kadar",
+    desc="Tek RTX 3060 12GB ve 32GB RAM için MIT lisanslı Basalt çatalı: sm_86, Qwen4-35B-A3B Q4_K_M + MTP, 83.6 tok/s'ye kadar, ölçülen değerler.",
     h1="Basalt 3060 12GB",
-    lead="Tek NVIDIA RTX 3060 12GB (Ampere, sm_86) ve 32GB RAM için kullanıma hazır MIT çatalı. Windows'ta Qwen4-35B-A3B Q4_K_M'yi 44-52 tok/s ile çalıştırır: uzmanların %39'u VRAM'de, %0'ı SSD'den okunur.",
+    lead="Tek NVIDIA RTX 3060 12GB (Ampere, sm_86) ve 32GB RAM için MIT çatalı. MTP (spec 2) ile Windows'ta 83.6 tok/s (struct) / 56.1 tok/s (conv) değerine ulaşır; SSD'den okuma %0.",
     what_h="Nedir", what=[
         "sm_86 portu giocom/basalt-3060X2 (sm86-rtx3060 dalı, 6b354c3 commit'i) kaynaklıdır ve orada 2x RTX 3060 + 125GB RAM ile doğrulanmıştır.",
         "Bu çatal Windows MSVC derleme betiği, tek kart yapılandırmaları, Qwen4 GGUF dönüştürücüsü ve ölçülen değerleri ekler.",
@@ -405,10 +407,10 @@ LANG = {
 ),
 "vi": dict(
     name="Tiếng Việt", dir="ltr",
-    title="Basalt trên một RTX 3060 12GB: Qwen4-35B-A3B đạt 44-52 tok/s",
-    desc="Bản fork MIT của Basalt cho một RTX 3060 12GB và 32GB RAM trên Windows: bản dựng sm_86, Qwen4-35B-A3B Q4_K_M, 44-52 tok/s, số đo thực tế.",
+    title="Basalt trên RTX 3060 12GB: Qwen4-35B-A3B lên đến 84 tok/s",
+    desc="Bản fork MIT của Basalt cho một RTX 3060 12GB và 32GB RAM trên Windows: sm_86, Qwen4-35B-A3B Q4_K_M + MTP, lên đến 83.6 tok/s, số đo thực tế.",
     h1="Basalt 3060 12GB",
-    lead="Bản fork MIT sẵn dùng của engine Basalt cho một NVIDIA RTX 3060 12GB (Ampere, sm_86) với 32GB RAM. Chạy Qwen4-35B-A3B Q4_K_M ở 44-52 tok/s trên Windows: 39% chuyên gia trong VRAM, 0% đọc từ SSD.",
+    lead="Bản fork MIT của engine Basalt cho một NVIDIA RTX 3060 12GB (Ampere, sm_86) với 32GB RAM. Với MTP (spec 2) đạt 83.6 tok/s (struct) / 56.1 tok/s (conv) trên Windows; 0% đọc từ SSD.",
     what_h="Đây là gì", what=[
         "Bản port sm_86 đến từ giocom/basalt-3060X2 (nhánh sm86-rtx3060, commit 6b354c3), đã kiểm chứng trên 2x RTX 3060 + 125GB RAM.",
         "Fork này bổ sung script build MSVC gốc Windows, cấu hình một card, bộ chuyển GGUF Qwen4 và số đo thực tế.",
@@ -682,10 +684,10 @@ def page(code):
         <a class="btn ghost" href="%(docs)s">Docs</a>
       </p>
       <ul class="stats">
-        <li class="stat"><b>43.9</b><small>conv &middot; tok/s</small></li>
-        <li class="stat"><b>51.9</b><small>struct &middot; tok/s</small></li>
-        <li class="stat"><b>2,165</b><small>prefill 16K &middot; tok/s</small></li>
-        <li class="stat"><b>39%%</b><small>%(stat_vram)s</small></li>
+        <li class="stat"><b>84</b><small>struct &middot; tok/s (MTP)</small></li>
+        <li class="stat"><b>56</b><small>conv &middot; tok/s (MTP)</small></li>
+        <li class="stat"><b>2,183</b><small>prefill 16K &middot; tok/s</small></li>
+        <li class="stat"><b>0%%</b><small>SSD &middot; decode</small></li>
       </ul>
     </div>
 
@@ -814,7 +816,7 @@ def llms():
     return """# Basalt 3060 12GB
 
 > MIT fork of the Basalt inference engine for one NVIDIA RTX 3060 12GB (Ampere, sm_86)
-> with 32GB of RAM, on Windows. Runs Qwen4-35B-A3B Q4_K_M at 44-52 tok/s decode.
+> with 32GB of RAM, on Windows. Runs Qwen4-35B-A3B Q4_K_M at up to 83.6 tok/s decode (MTP spec 2).
 > English is canonical; 15 translations are listed at the end.
 
 ## Key facts
@@ -822,7 +824,8 @@ def llms():
 - Engine: Basalt 0.6.2, self-built with MSVC 19.44 and CUDA 13.0.48 for sm_86.
 - Lineage: jesdga95/basalt -> giocom/basalt-3060X2 (branch sm86-rtx3060, commit 6b354c3) -> this fork.
 - Model: Qwen4-35B-A3B UD-Q4_K_M converted to .basalt, 33.37 GiB, 12 sections.
-- Decode (%s), prefill 4096: 1177 tok/s engine / 1093 wall; prefill 16384: 2165 / 1920.
+- Decode with MTP spec 2 (sweet spot): conv 56.1 tok/s, struct 83.6 tok/s, prose 61.3 tok/s. Baseline spec 0: 43.9 / 51.9 / 51.5 tok/s.
+- Prefill 4096: 1177 tok/s engine / 1093 wall; prefill 16384: 2183 / 2005.
 - Expert placement during decode: VRAM 7.4 GiB (39%%), page-locked RAM 11.4 GiB (61%%), SSD 0%%.
 - License: MIT. Model weights are not distributed; Qwen weights follow the Qwen license.
 - Date of measurements: 2026-12-04. Method: basalt-bench engine timings, --spec 0, kv int8, n=1.

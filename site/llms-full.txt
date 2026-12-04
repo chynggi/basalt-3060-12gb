@@ -2,17 +2,18 @@
 
 ## Basalt 3060 12GB (en)
 
-A turnkey, MIT-licensed fork of the Basalt inference engine for one NVIDIA RTX 3060 12GB (Ampere, sm_86) with 32GB of RAM. It runs Qwen4-35B-A3B Q4_K_M at 44-52 tok/s decode on Windows, with 39% of the experts in VRAM and 0% streamed from the SSD.
+A turnkey, MIT-licensed fork of the Basalt inference engine for one NVIDIA RTX 3060 12GB (Ampere, sm_86) with 32GB of RAM. With the MTP drafter (spec 2) it runs Qwen4-35B-A3B Q4_K_M at up to 83.6 tok/s struct / 56.1 tok/s conv on Windows, with 0% of experts read from the SSD.
 
 **Measured results**
 
 | test | tok/s | note |
 | --- | ---: | --- |
-| conv | 43.9 | 1,048 tokens |
-| struct | 51.9 | 7,230 tokens |
-| prose | 51.5 | 1,200 tokens |
+| conv (MTP spec 2) | 56.1 | 1,053 tokens, 75.6% accept |
+| struct (MTP spec 2) | 83.6 | 7,230 tokens, 87.6% accept |
+| prose (MTP spec 2) | 61.3 | 1,200 tokens, 70.9% accept |
+| conv (baseline spec 0) | 43.9 | 1,048 tokens |
 | prefill 4096 | 1,177 / 1,093 | engine / wall |
-| prefill 16384 | 2,165 / 1,920 | engine / wall |
+| prefill 16384 | 2,183 / 2,005 | engine / wall |
 
 ### What it is
 
@@ -34,17 +35,18 @@ A turnkey, MIT-licensed fork of the Basalt inference engine for one NVIDIA RTX 3
 
 ## Basalt 3060 12GB (zh-Hans)
 
-面向单张 NVIDIA RTX 3060 12GB（Ampere，sm_86）与 32GB 内存的开箱即用 MIT 分支。在 Windows 上以 44-52 tok/s 解码 Qwen4-35B-A3B Q4_K_M：39% 专家权重驻留显存，0% 从 SSD 读取。
+面向单张 NVIDIA RTX 3060 12GB（Ampere，sm_86）与 32GB 内存的开箱即用 MIT 分支。启用 MTP（spec 2）后在 Windows 上最高 83.6 tok/s（struct）/ 56.1 tok/s（对话），0% 从 SSD 读取。
 
 **实测结果**
 
 | test | tok/s | note |
 | --- | ---: | --- |
-| conv | 43.9 | 1,048 tokens |
-| struct | 51.9 | 7,230 tokens |
-| prose | 51.5 | 1,200 tokens |
+| conv (MTP spec 2) | 56.1 | 1,053 tokens, 75.6% accept |
+| struct (MTP spec 2) | 83.6 | 7,230 tokens, 87.6% accept |
+| prose (MTP spec 2) | 61.3 | 1,200 tokens, 70.9% accept |
+| conv (baseline spec 0) | 43.9 | 1,048 tokens |
 | prefill 4096 | 1,177 / 1,093 | engine / wall |
-| prefill 16384 | 2,165 / 1,920 | engine / wall |
+| prefill 16384 | 2,183 / 2,005 | engine / wall |
 
 ### 这是什么
 
@@ -66,17 +68,18 @@ A turnkey, MIT-licensed fork of the Basalt inference engine for one NVIDIA RTX 3
 
 ## Basalt 3060 12GB (hi)
 
-एक NVIDIA RTX 3060 12GB (Ampere, sm_86) और 32GB RAM के लिए तैयार MIT फोर्क। Windows पर Qwen4-35B-A3B Q4_K_M को 44-52 tok/s पर चलाता है: 39% एक्सपर्ट VRAM में, 0% SSD से पढ़े जाते हैं।
+एक NVIDIA RTX 3060 12GB (Ampere, sm_86) और 32GB RAM के लिए MIT फोर्क। MTP (spec 2) के साथ Windows पर 83.6 tok/s (struct) / 56.1 tok/s (conv) तक; 0% SSD से पढ़ा जाता है।
 
 **मापे गए परिणाम**
 
 | test | tok/s | note |
 | --- | ---: | --- |
-| conv | 43.9 | 1,048 tokens |
-| struct | 51.9 | 7,230 tokens |
-| prose | 51.5 | 1,200 tokens |
+| conv (MTP spec 2) | 56.1 | 1,053 tokens, 75.6% accept |
+| struct (MTP spec 2) | 83.6 | 7,230 tokens, 87.6% accept |
+| prose (MTP spec 2) | 61.3 | 1,200 tokens, 70.9% accept |
+| conv (baseline spec 0) | 43.9 | 1,048 tokens |
 | prefill 4096 | 1,177 / 1,093 | engine / wall |
-| prefill 16384 | 2,165 / 1,920 | engine / wall |
+| prefill 16384 | 2,183 / 2,005 | engine / wall |
 
 ### यह क्या है
 
@@ -98,17 +101,18 @@ A turnkey, MIT-licensed fork of the Basalt inference engine for one NVIDIA RTX 3
 
 ## Basalt 3060 12GB (es)
 
-Un fork listo para usar, con licencia MIT, del motor Basalt para una NVIDIA RTX 3060 12GB (Ampere, sm_86) con 32GB de RAM. Ejecuta Qwen4-35B-A3B Q4_K_M a 44-52 tok/s en Windows: 39% de los expertos en VRAM y 0% leídos del SSD.
+Un fork MIT listo para usar del motor Basalt para una NVIDIA RTX 3060 12GB (Ampere, sm_86) con 32GB de RAM. Con MTP (spec 2) alcanza hasta 83.6 tok/s (struct) / 56.1 tok/s (conv) en Windows; 0% leído del SSD.
 
 **Resultados medidos**
 
 | test | tok/s | note |
 | --- | ---: | --- |
-| conv | 43.9 | 1,048 tokens |
-| struct | 51.9 | 7,230 tokens |
-| prose | 51.5 | 1,200 tokens |
+| conv (MTP spec 2) | 56.1 | 1,053 tokens, 75.6% accept |
+| struct (MTP spec 2) | 83.6 | 7,230 tokens, 87.6% accept |
+| prose (MTP spec 2) | 61.3 | 1,200 tokens, 70.9% accept |
+| conv (baseline spec 0) | 43.9 | 1,048 tokens |
 | prefill 4096 | 1,177 / 1,093 | engine / wall |
-| prefill 16384 | 2,165 / 1,920 | engine / wall |
+| prefill 16384 | 2,183 / 2,005 | engine / wall |
 
 ### Qué es
 
@@ -130,17 +134,18 @@ Un fork listo para usar, con licencia MIT, del motor Basalt para una NVIDIA RTX 
 
 ## Basalt 3060 12GB (ar)
 
-نسخة جاهزة برخصة MIT من محرك Basalt لبطاقة NVIDIA RTX 3060 12GB واحدة (Ampere، sm_86) مع 32GB ذاكرة. تشغّل Qwen4-35B-A3B Q4_K_M بسرعة 44-52 tok/s على Windows: 39% من الخبراء في VRAM و0% تُقرأ من SSD.
+نسخة MIT من محرك Basalt لبطاقة NVIDIA RTX 3060 12GB (Ampere، sm_86) مع 32GB ذاكرة. مع MTP (spec 2) تصل إلى 83.6 tok/s (struct) / 56.1 tok/s (conv) على Windows؛ 0% قراءة من SSD.
 
 **نتائج مقيسة**
 
 | test | tok/s | note |
 | --- | ---: | --- |
-| conv | 43.9 | 1,048 tokens |
-| struct | 51.9 | 7,230 tokens |
-| prose | 51.5 | 1,200 tokens |
+| conv (MTP spec 2) | 56.1 | 1,053 tokens, 75.6% accept |
+| struct (MTP spec 2) | 83.6 | 7,230 tokens, 87.6% accept |
+| prose (MTP spec 2) | 61.3 | 1,200 tokens, 70.9% accept |
+| conv (baseline spec 0) | 43.9 | 1,048 tokens |
 | prefill 4096 | 1,177 / 1,093 | engine / wall |
-| prefill 16384 | 2,165 / 1,920 | engine / wall |
+| prefill 16384 | 2,183 / 2,005 | engine / wall |
 
 ### ما هذا
 
@@ -162,17 +167,18 @@ Un fork listo para usar, con licencia MIT, del motor Basalt para una NVIDIA RTX 
 
 ## Basalt 3060 12GB (pt)
 
-Um fork pronto para usar, com licença MIT, do motor Basalt para uma NVIDIA RTX 3060 12GB (Ampere, sm_86) com 32GB de RAM. Roda Qwen4-35B-A3B Q4_K_M a 44-52 tok/s no Windows: 39% dos especialistas na VRAM e 0% lidos do SSD.
+Fork MIT pronto para usar do motor Basalt para uma NVIDIA RTX 3060 12GB (Ampere, sm_86) com 32GB de RAM. Com MTP (spec 2) chega a 83.6 tok/s (struct) / 56.1 tok/s (conv) no Windows; 0% lido do SSD.
 
 **Resultados medidos**
 
 | test | tok/s | note |
 | --- | ---: | --- |
-| conv | 43.9 | 1,048 tokens |
-| struct | 51.9 | 7,230 tokens |
-| prose | 51.5 | 1,200 tokens |
+| conv (MTP spec 2) | 56.1 | 1,053 tokens, 75.6% accept |
+| struct (MTP spec 2) | 83.6 | 7,230 tokens, 87.6% accept |
+| prose (MTP spec 2) | 61.3 | 1,200 tokens, 70.9% accept |
+| conv (baseline spec 0) | 43.9 | 1,048 tokens |
 | prefill 4096 | 1,177 / 1,093 | engine / wall |
-| prefill 16384 | 2,165 / 1,920 | engine / wall |
+| prefill 16384 | 2,183 / 2,005 | engine / wall |
 
 ### O que é
 
@@ -194,17 +200,18 @@ Um fork pronto para usar, com licença MIT, do motor Basalt para uma NVIDIA RTX 
 
 ## Basalt 3060 12GB (ru)
 
-Готовый MIT-форк движка Basalt для одной NVIDIA RTX 3060 12GB (Ampere, sm_86) с 32 ГБ ОЗУ. Запускает Qwen4-35B-A3B Q4_K_M на 44-52 ток/с под Windows: 39% экспертов в VRAM, 0% читается с SSD.
+Готовый MIT-форк движка Basalt для одной NVIDIA RTX 3060 12GB (Ampere, sm_86) с 32 ГБ ОЗУ. С MTP-драфтером (spec 2) выдаёт до 83.6 ток/с (struct) / 56.1 ток/с (chat) под Windows; 0% экспертов читается с SSD.
 
 **Измеренные результаты**
 
 | test | tok/s | note |
 | --- | ---: | --- |
-| conv | 43.9 | 1,048 tokens |
-| struct | 51.9 | 7,230 tokens |
-| prose | 51.5 | 1,200 tokens |
+| conv (MTP spec 2) | 56.1 | 1,053 tokens, 75.6% accept |
+| struct (MTP spec 2) | 83.6 | 7,230 tokens, 87.6% accept |
+| prose (MTP spec 2) | 61.3 | 1,200 tokens, 70.9% accept |
+| conv (baseline spec 0) | 43.9 | 1,048 tokens |
 | prefill 4096 | 1,177 / 1,093 | engine / wall |
-| prefill 16384 | 2,165 / 1,920 | engine / wall |
+| prefill 16384 | 2,183 / 2,005 | engine / wall |
 
 ### Что это
 
@@ -226,17 +233,18 @@ Um fork pronto para usar, com licença MIT, do motor Basalt para uma NVIDIA RTX 
 
 ## Basalt 3060 12GB (ja)
 
-NVIDIA RTX 3060 12GB（Ampere、sm_86）1枚と 32GB メモリ向けの、すぐ使える MIT フォークです。Windows 上で Qwen4-35B-A3B Q4_K_M を 44-52 tok/s でデコードし、専門家の 39% を VRAM に、0% を SSD から読みます。
+NVIDIA RTX 3060 12GB（Ampere、sm_86）1枚と 32GB メモリ向けの MIT フォークです。MTP（spec 2）で Windows 上 Qwen4-35B-A3B Q4_K_M を最大 83.6 tok/s（struct）/ 56.1 tok/s（conv）で実行し、SSD からの読み取りは 0% です。
 
 **実測結果**
 
 | test | tok/s | note |
 | --- | ---: | --- |
-| conv | 43.9 | 1,048 tokens |
-| struct | 51.9 | 7,230 tokens |
-| prose | 51.5 | 1,200 tokens |
+| conv (MTP spec 2) | 56.1 | 1,053 tokens, 75.6% accept |
+| struct (MTP spec 2) | 83.6 | 7,230 tokens, 87.6% accept |
+| prose (MTP spec 2) | 61.3 | 1,200 tokens, 70.9% accept |
+| conv (baseline spec 0) | 43.9 | 1,048 tokens |
 | prefill 4096 | 1,177 / 1,093 | engine / wall |
-| prefill 16384 | 2,165 / 1,920 | engine / wall |
+| prefill 16384 | 2,183 / 2,005 | engine / wall |
 
 ### 概要
 
@@ -258,17 +266,18 @@ NVIDIA RTX 3060 12GB（Ampere、sm_86）1枚と 32GB メモリ向けの、すぐ
 
 ## Basalt 3060 12GB (fr)
 
-Un fork prêt à l'emploi, sous licence MIT, du moteur Basalt pour une NVIDIA RTX 3060 12GB (Ampere, sm_86) avec 32GB de RAM. Il fait tourner Qwen4-35B-A3B Q4_K_M à 44-52 tok/s sous Windows : 39% des experts en VRAM, 0% lus depuis le SSD.
+Fork MIT prêt à l'emploi du moteur Basalt pour une NVIDIA RTX 3060 12GB (Ampere, sm_86) avec 32GB de RAM. Avec MTP (spec 2) il atteint 83.6 tok/s (struct) / 56.1 tok/s (conv) sous Windows ; 0% lu depuis le SSD.
 
 **Résultats mesurés**
 
 | test | tok/s | note |
 | --- | ---: | --- |
-| conv | 43.9 | 1,048 tokens |
-| struct | 51.9 | 7,230 tokens |
-| prose | 51.5 | 1,200 tokens |
+| conv (MTP spec 2) | 56.1 | 1,053 tokens, 75.6% accept |
+| struct (MTP spec 2) | 83.6 | 7,230 tokens, 87.6% accept |
+| prose (MTP spec 2) | 61.3 | 1,200 tokens, 70.9% accept |
+| conv (baseline spec 0) | 43.9 | 1,048 tokens |
 | prefill 4096 | 1,177 / 1,093 | engine / wall |
-| prefill 16384 | 2,165 / 1,920 | engine / wall |
+| prefill 16384 | 2,183 / 2,005 | engine / wall |
 
 ### Présentation
 
@@ -290,17 +299,18 @@ Un fork prêt à l'emploi, sous licence MIT, du moteur Basalt pour une NVIDIA RT
 
 ## Basalt 3060 12GB (de)
 
-Ein sofort nutzbarer MIT-Fork der Basalt-Inferenz-Engine für eine NVIDIA RTX 3060 12GB (Ampere, sm_86) mit 32GB RAM. Er betreibt Qwen4-35B-A3B Q4_K_M unter Windows mit 44-52 tok/s: 39% der Experten in VRAM, 0% vom SSD gelesen.
+MIT-Fork der Basalt-Engine für eine NVIDIA RTX 3060 12GB (Ampere, sm_86) mit 32GB RAM. Mit MTP (spec 2) erreicht er bis zu 83.6 tok/s (struct) / 56.1 tok/s (conv) unter Windows; 0% vom SSD gelesen.
 
 **Gemessene Ergebnisse**
 
 | test | tok/s | note |
 | --- | ---: | --- |
-| conv | 43.9 | 1,048 tokens |
-| struct | 51.9 | 7,230 tokens |
-| prose | 51.5 | 1,200 tokens |
+| conv (MTP spec 2) | 56.1 | 1,053 tokens, 75.6% accept |
+| struct (MTP spec 2) | 83.6 | 7,230 tokens, 87.6% accept |
+| prose (MTP spec 2) | 61.3 | 1,200 tokens, 70.9% accept |
+| conv (baseline spec 0) | 43.9 | 1,048 tokens |
 | prefill 4096 | 1,177 / 1,093 | engine / wall |
-| prefill 16384 | 2,165 / 1,920 | engine / wall |
+| prefill 16384 | 2,183 / 2,005 | engine / wall |
 
 ### Was das ist
 
@@ -322,17 +332,18 @@ Ein sofort nutzbarer MIT-Fork der Basalt-Inferenz-Engine für eine NVIDIA RTX 30
 
 ## Basalt 3060 12GB (id)
 
-Fork MIT siap pakai dari mesin inferensi Basalt untuk satu NVIDIA RTX 3060 12GB (Ampere, sm_86) dengan 32GB RAM. Menjalankan Qwen4-35B-A3B Q4_K_M pada 44-52 tok/s di Windows: 39% pakar di VRAM dan 0% dibaca dari SSD.
+Fork MIT Basalt untuk satu NVIDIA RTX 3060 12GB (Ampere, sm_86) dengan 32GB RAM. Dengan MTP (spec 2) mencapai 83.6 tok/s (struct) / 56.1 tok/s (conv) di Windows; 0% dibaca dari SSD.
 
 **Hasil terukur**
 
 | test | tok/s | note |
 | --- | ---: | --- |
-| conv | 43.9 | 1,048 tokens |
-| struct | 51.9 | 7,230 tokens |
-| prose | 51.5 | 1,200 tokens |
+| conv (MTP spec 2) | 56.1 | 1,053 tokens, 75.6% accept |
+| struct (MTP spec 2) | 83.6 | 7,230 tokens, 87.6% accept |
+| prose (MTP spec 2) | 61.3 | 1,200 tokens, 70.9% accept |
+| conv (baseline spec 0) | 43.9 | 1,048 tokens |
 | prefill 4096 | 1,177 / 1,093 | engine / wall |
-| prefill 16384 | 2,165 / 1,920 | engine / wall |
+| prefill 16384 | 2,183 / 2,005 | engine / wall |
 
 ### Apa ini
 
@@ -354,17 +365,18 @@ Fork MIT siap pakai dari mesin inferensi Basalt untuk satu NVIDIA RTX 3060 12GB 
 
 ## Basalt 3060 12GB (bn)
 
-একটি NVIDIA RTX 3060 12GB (Ampere, sm_86) ও 32GB RAM-এর জন্য প্রস্তুত MIT ফর্ক। Windows-এ Qwen4-35B-A3B Q4_K_M চালায় 44-52 tok/s-এ: 39% এক্সপার্ট VRAM-এ, 0% SSD থেকে পড়া হয়।
+একটি NVIDIA RTX 3060 12GB (Ampere, sm_86) ও 32GB RAM-এর জন্য MIT ফর্ক। MTP (spec 2) সহ Windows-এ 83.6 tok/s (struct) / 56.1 tok/s (conv) পর্যন্ত; 0% SSD থেকে পড়া হয়।
 
 **মাপা ফলাফল**
 
 | test | tok/s | note |
 | --- | ---: | --- |
-| conv | 43.9 | 1,048 tokens |
-| struct | 51.9 | 7,230 tokens |
-| prose | 51.5 | 1,200 tokens |
+| conv (MTP spec 2) | 56.1 | 1,053 tokens, 75.6% accept |
+| struct (MTP spec 2) | 83.6 | 7,230 tokens, 87.6% accept |
+| prose (MTP spec 2) | 61.3 | 1,200 tokens, 70.9% accept |
+| conv (baseline spec 0) | 43.9 | 1,048 tokens |
 | prefill 4096 | 1,177 / 1,093 | engine / wall |
-| prefill 16384 | 2,165 / 1,920 | engine / wall |
+| prefill 16384 | 2,183 / 2,005 | engine / wall |
 
 ### এটি কী
 
@@ -386,17 +398,18 @@ Fork MIT siap pakai dari mesin inferensi Basalt untuk satu NVIDIA RTX 3060 12GB 
 
 ## Basalt 3060 12GB (ur)
 
-ایک NVIDIA RTX 3060 12GB (Ampere، sm_86) اور 32GB RAM کے لیے تیار MIT فورک۔ Windows پر Qwen4-35B-A3B Q4_K_M کو 44-52 tok/s پر چلاتا ہے: 39% ماہر VRAM میں، 0% SSD سے پڑھے جاتے ہیں۔
+ایک NVIDIA RTX 3060 12GB (Ampere، sm_86) اور 32GB RAM کے لیے MIT فورک۔ MTP (spec 2) کے ساتھ Windows پر 83.6 tok/s (struct) / 56.1 tok/s (conv) تک؛ 0% SSD سے پڑھا جاتا ہے۔
 
 **ماپے گئے نتائج**
 
 | test | tok/s | note |
 | --- | ---: | --- |
-| conv | 43.9 | 1,048 tokens |
-| struct | 51.9 | 7,230 tokens |
-| prose | 51.5 | 1,200 tokens |
+| conv (MTP spec 2) | 56.1 | 1,053 tokens, 75.6% accept |
+| struct (MTP spec 2) | 83.6 | 7,230 tokens, 87.6% accept |
+| prose (MTP spec 2) | 61.3 | 1,200 tokens, 70.9% accept |
+| conv (baseline spec 0) | 43.9 | 1,048 tokens |
 | prefill 4096 | 1,177 / 1,093 | engine / wall |
-| prefill 16384 | 2,165 / 1,920 | engine / wall |
+| prefill 16384 | 2,183 / 2,005 | engine / wall |
 
 ### یہ کیا ہے
 
@@ -418,17 +431,18 @@ Fork MIT siap pakai dari mesin inferensi Basalt untuk satu NVIDIA RTX 3060 12GB 
 
 ## Basalt 3060 12GB (ko)
 
-NVIDIA RTX 3060 12GB(Ampere, sm_86) 한 장과 32GB RAM을 위한 바로 쓰는 MIT 포크입니다. Windows에서 Qwen4-35B-A3B Q4_K_M을 44-52 tok/s로 실행하며, 전문가의 39%는 VRAM에, 0%는 SSD에서 읽습니다.
+NVIDIA RTX 3060 12GB(Ampere, sm_86) 한 장과 32GB RAM용 MIT 포크입니다. MTP(spec 2)로 Windows에서 최대 83.6 tok/s(struct) / 56.1 tok/s(conv)를 달성하며 SSD 읽기는 0%입니다。
 
 **측정 결과**
 
 | test | tok/s | note |
 | --- | ---: | --- |
-| conv | 43.9 | 1,048 tokens |
-| struct | 51.9 | 7,230 tokens |
-| prose | 51.5 | 1,200 tokens |
+| conv (MTP spec 2) | 56.1 | 1,053 tokens, 75.6% accept |
+| struct (MTP spec 2) | 83.6 | 7,230 tokens, 87.6% accept |
+| prose (MTP spec 2) | 61.3 | 1,200 tokens, 70.9% accept |
+| conv (baseline spec 0) | 43.9 | 1,048 tokens |
 | prefill 4096 | 1,177 / 1,093 | engine / wall |
-| prefill 16384 | 2,165 / 1,920 | engine / wall |
+| prefill 16384 | 2,183 / 2,005 | engine / wall |
 
 ### 무엇인가
 
@@ -450,17 +464,18 @@ NVIDIA RTX 3060 12GB(Ampere, sm_86) 한 장과 32GB RAM을 위한 바로 쓰는 
 
 ## Basalt 3060 12GB (tr)
 
-Tek NVIDIA RTX 3060 12GB (Ampere, sm_86) ve 32GB RAM için kullanıma hazır MIT çatalı. Windows'ta Qwen4-35B-A3B Q4_K_M'yi 44-52 tok/s ile çalıştırır: uzmanların %39'u VRAM'de, %0'ı SSD'den okunur.
+Tek NVIDIA RTX 3060 12GB (Ampere, sm_86) ve 32GB RAM için MIT çatalı. MTP (spec 2) ile Windows'ta 83.6 tok/s (struct) / 56.1 tok/s (conv) değerine ulaşır; SSD'den okuma %0.
 
 **Ölçülen sonuçlar**
 
 | test | tok/s | note |
 | --- | ---: | --- |
-| conv | 43.9 | 1,048 tokens |
-| struct | 51.9 | 7,230 tokens |
-| prose | 51.5 | 1,200 tokens |
+| conv (MTP spec 2) | 56.1 | 1,053 tokens, 75.6% accept |
+| struct (MTP spec 2) | 83.6 | 7,230 tokens, 87.6% accept |
+| prose (MTP spec 2) | 61.3 | 1,200 tokens, 70.9% accept |
+| conv (baseline spec 0) | 43.9 | 1,048 tokens |
 | prefill 4096 | 1,177 / 1,093 | engine / wall |
-| prefill 16384 | 2,165 / 1,920 | engine / wall |
+| prefill 16384 | 2,183 / 2,005 | engine / wall |
 
 ### Nedir
 
@@ -482,17 +497,18 @@ Tek NVIDIA RTX 3060 12GB (Ampere, sm_86) ve 32GB RAM için kullanıma hazır MIT
 
 ## Basalt 3060 12GB (vi)
 
-Bản fork MIT sẵn dùng của engine Basalt cho một NVIDIA RTX 3060 12GB (Ampere, sm_86) với 32GB RAM. Chạy Qwen4-35B-A3B Q4_K_M ở 44-52 tok/s trên Windows: 39% chuyên gia trong VRAM, 0% đọc từ SSD.
+Bản fork MIT của engine Basalt cho một NVIDIA RTX 3060 12GB (Ampere, sm_86) với 32GB RAM. Với MTP (spec 2) đạt 83.6 tok/s (struct) / 56.1 tok/s (conv) trên Windows; 0% đọc từ SSD.
 
 **Kết quả đo**
 
 | test | tok/s | note |
 | --- | ---: | --- |
-| conv | 43.9 | 1,048 tokens |
-| struct | 51.9 | 7,230 tokens |
-| prose | 51.5 | 1,200 tokens |
+| conv (MTP spec 2) | 56.1 | 1,053 tokens, 75.6% accept |
+| struct (MTP spec 2) | 83.6 | 7,230 tokens, 87.6% accept |
+| prose (MTP spec 2) | 61.3 | 1,200 tokens, 70.9% accept |
+| conv (baseline spec 0) | 43.9 | 1,048 tokens |
 | prefill 4096 | 1,177 / 1,093 | engine / wall |
-| prefill 16384 | 2,165 / 1,920 | engine / wall |
+| prefill 16384 | 2,183 / 2,005 | engine / wall |
 
 ### Đây là gì
 

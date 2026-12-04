@@ -13,38 +13,53 @@ All numbers below are from the engine's own timers (`basalt-bench`), not from a 
 | Toolchain | CUDA 13.0.48, MSVC 19.44, CMake/Ninja |
 | Engine | Basalt 0.6.2, fork `giocom/basalt-3060X2` @ `6b354c3` (branch `sm86-rtx3060`) |
 | Model | `unsloth/Qwen4-35B-A3B-GGUF` `UD-Q4_K_M` → `.basalt` 33.37 GiB |
-| Pack | self-converted, no vision, no MTP |
+| MTP pack | same base + MTP drafter, 33.65 GiB |
 | KV | `int8` |
 
-## Command
+## MTP (spec 2) — recommended
 
 ```bat
 bin\basalt-bench.exe ^
-  --model C:\Basalt\models\Qwen4-35B-A3B-UD-Q4_K_M.basalt ^
-  --gpu 0 ^
-  -t conv,struct,prose ^
-  -p 16384 ^
-  --spec 0 --kv int8 --ram-reserve-mib 512 ^
-  -o md --logs C:\Basalt\benchlogs
+  --model C:\Basalt\models\Qwen4-35B-A3B-UD-Q4_K_M-MTP.basalt ^
+  --gpu 0 -t conv,struct,prose -p 16384 ^
+  --spec 2 --kv int8 --ram-reserve-mib 512 -o md
 ```
 
-`--spec 0` is deliberate: without a drafter in the pack, `--spec 8` runs an empty verify
-window and costs ~4× decode speed.
+| Fixture | Tokens | tok/s | Accept % | Draft len |
+| --- | ---: | ---: | ---: | ---: |
+| conv | 1,053 | **56.1** | 75.6 | 1.06 |
+| struct (greedy, JSON) | 7,230 | **83.6** | 87.6 | 1.65 |
+| prose | 1,200 | **61.3** | 70.9 | 0.93 |
+| pp16384 (engine / wall) | 16,676 | **2,183 / 2,005** | - | - |
 
-## Decode
+## Spec sweep (MTP, same host, n=1)
 
-| Fixture | Tokens generated | tok/s |
+| spec | conv | struct | prose | pp16384 |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 (no drafter / baseline) | 43.9 | 51.9 | 51.5 | 2,165 |
+| 1 | 48.5 | 53.7 | 51.8 | 2,197 |
+| **2** | **56.1** | **83.6** | **61.3** | **2,183** |
+| 3 | 54.2 | 84.7 | 61.0 | 2,184 |
+| 4 | 32.3 | 79.2 | 57.6 | 2,186 |
+| 8 | 57.3 | 79.2 | 59.0 | 2,176 |
+
+Spec 2 is the sweet spot on this machine: best overall balance. Spec 4 over-drafts on
+conversation (draft len 1.37, accept 72.3%) and loses to plain decode.
+
+## Baseline (spec 0, no MTP)
+
+```bat
+bin\basalt-bench.exe --model <pack>.basalt --gpu 0 ^
+  -t conv,struct,prose -p 16384 --spec 0 --kv int8 --ram-reserve-mib 512 -o md
+```
+
+| Fixture | Tokens | tok/s |
 | --- | ---: | ---: |
-| conv (temperature 0.6) | 1001–1176 | **43.8–43.9** |
-| struct (greedy, JSON) | 7230–7630 | **50.5–51.9** |
-| prose (temperature 0.6) | 1200 | **51.5** |
-
-## Prefill
-
-| Depth | Prompt tokens | Engine tok/s | Wall tok/s |
-| ---: | ---: | ---: | ---: |
-| 4096 | 4191 | **1177** | **1093** |
-| 16384 | 16676 | **2165** | **1920** |
+| conv | 1,048 | **43.9** |
+| struct | 7,230 | **51.9** |
+| prose | 1,200 | **51.5** |
+| pp4096 (engine / wall) | 4,191 | **1,177 / 1,093** |
+| pp16384 (engine / wall) | 16,676 | **2,165 / 1,920** |
 
 ## Expert placement during decode
 
@@ -54,25 +69,11 @@ RAM 11.4 GiB (61%), file (SSD) 0.0 GiB (0%); 18.8 GiB in all
 ```
 
 Nothing is streamed from the SSD while decoding; the CPU expert pool and the GPU split
-the work. This is why decode stays in the 40–50 tok/s range on one card.
+the work. No AVX-512 on this Xeon (AVX2 only), which is the main CPU-side limit.
 
-## Reference point
+## Known limits
 
-The `giocom/basalt-3060X2` reference (2× RTX 3060, 125 GB RAM, Linux/Docker, Cascade Lake
-with AVX-512) reports:
-
-| Config | tok/s |
-| --- | ---: |
-| Q4, `SPEC=OFF` | 59.3 |
-| Q4 + MTP | 73.1 |
-| Q8 + MTP | 51.8 |
-
-This machine has half the cards, a quarter of the RAM and no AVX-512, so 44–52 tok/s is a
-reasonable single-card result. MTP should add roughly the same relative gain here
-(pending; the `mtp.*` tensors are fetched from `Qwen/Qwen4-35B-A3B`).
-
-## Known limit
-
-A 32K prefill aborts with `ERR RAM low (free < ram-reserve-mib)` on a 32 GB machine.
-16K is stable. If you need 32K, use `--ram-reserve-mib 512` or `--mmap-experts`, and expect
-the OS to page.
+- 32K prefill aborts with `ERR RAM low (free < ram-reserve-mib)` on a 32 GB machine.
+  16K is stable. Use `--ram-reserve-mib 512` or `--mmap-experts` for 32K.
+- `--spec 8` with no drafter in the pack runs an empty verify window and drops to ~11.8 tok/s.
+- Self-converted packs are slower than official `.basalt` packs (converter warning).
