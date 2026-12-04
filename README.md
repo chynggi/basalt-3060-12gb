@@ -11,6 +11,7 @@ Baseline without MTP: 43.9 / 51.9 / 51.5 tok/s.
 - **Lineage:** `jesdga95/basalt` → [`giocom/basalt-3060X2`](https://github.com/giocom/basalt-3060X2)
   (branch `sm86-rtx3060`, commit `6b354c3`) → this fork.
 - **License:** MIT (engine), Qwen community license (weights, not distributed).
+- **Model pack (HF):** <https://huggingface.co/ildargiv/Qwen4-35B-A3B-Basalt-sm86-3060-12gb>
 - **Site:** <https://ildargiv.github.io/basalt-3060-12gb/> · **AI agents:** [`llms.txt`](llms.txt)
 - **Last updated:** 2026-12-04 · **Measurements:** engine timings, `--spec 0`, `kv int8`, n=1.
 

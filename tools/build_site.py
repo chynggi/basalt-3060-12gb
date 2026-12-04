@@ -559,6 +559,7 @@ def page(code):
         return "\n".join("    <li>%s</li>" % e(x) for x in items)
 
     links = [
+        ('Hugging Face: ready .basalt model pack (33.65 GB)', 'https://huggingface.co/ildargiv/Qwen4-35B-A3B-Basalt-sm86-3060-12gb'),
         ('GitHub: ildargiv/basalt-3060-12gb', REPO),
         ('Windows x64 release v0.6.2-sm86-win64', RELEASE),
         ('Benchmark flight log (raw data)', BENCH_LOG),
