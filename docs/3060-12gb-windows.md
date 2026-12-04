@@ -38,6 +38,10 @@ cmake --build build -j 12
 The result is `bin\basalt.exe`, `bin\basalt-bench.exe`, `bin\basalt-probe.exe`,
 `bin\basalt-vision.exe`.
 
+`basalt.exe` links against the CUDA runtime DLLs `cublas64_13.dll` and `cublasLt64_13.dll`.
+They are installed by the CUDA 13 Toolkit. If you copy the binaries to another machine,
+either install the CUDA 13 runtime there or put those two DLLs next to the exe.
+
 The script `scripts\build-windows.ps1` does exactly this and finds the tools for you.
 
 ## 3. Python environment

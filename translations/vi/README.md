@@ -1,0 +1,39 @@
+# Basalt 3060 12GB
+
+> Bản fork MIT sẵn dùng của engine Basalt cho một NVIDIA RTX 3060 12GB (Ampere, sm_86) với 32GB RAM. Chạy Qwen4-35B-A3B Q4_K_M ở 44-52 tok/s trên Windows: 39% chuyên gia trong VRAM, 0% đọc từ SSD.
+
+**Kết quả đo** — Thời gian từ engine qua basalt-bench, --spec 0, kv int8, n=1 mỗi bài.
+
+| test | tok/s | note |
+| --- | ---: | --- |
+| conv | 43.9 | 1,048 tokens |
+| struct | 51.9 | 7,230 tokens |
+| prose | 51.5 | 1,200 tokens |
+| prefill 4096 | 1,177 / 1,093 | engine / wall |
+| prefill 16384 | 2,165 / 1,920 | engine / wall |
+
+## Đây là gì
+
+- Bản port sm_86 đến từ giocom/basalt-3060X2 (nhánh sm86-rtx3060, commit 6b354c3), đã kiểm chứng trên 2x RTX 3060 + 125GB RAM.
+- Fork này bổ sung script build MSVC gốc Windows, cấu hình một card, bộ chuyển GGUF Qwen4 và số đo thực tế.
+- Engine 0.6.2, CUDA 13.0.48, MSVC 19.44, C++/CUDA, giấy phép MIT. Không kèm trọng số mô hình.
+
+## Yêu cầu
+
+- Windows 10/11 x64 với driver NVIDIA hỗ trợ CUDA 13 (đã thử: 616.92).
+- DLL runtime CUDA 13: cublas64_13.dll và cublasLt64_13.dll, cùng runtime VC++ 2015-2022 x64.
+- 32GB RAM là mức tối thiểu đã thử cho Qwen4-35B-A3B Q4 với fork này.
+
+## Giới hạn đã biết
+
+- Prefill 32K có thể chạm chốt RAM trên 32GB; 16K ổn định. Giảm --ram-reserve-mib hoặc dùng --mmap-experts.
+- Xeon E5 v3 không có AVX-512: pool chuyên gia CPU chạy AVX2 và chậm hơn mốc 2x3060.
+- MTP (giải mã suy đoán) chưa có trong gói mặc định; tensor drafter và công thức nằm trong docs.
+
+## Liên kết
+
+- [GitHub](https://github.com/ildargiv/basalt-3060-12gb)
+- [Windows x64 release](https://github.com/ildargiv/basalt-3060-12gb/releases/tag/v0.6.2-sm86-win64)
+- [Benchmark flight log](https://github.com/ildargiv/rtx3060-strata-tuning)
+
+*Bản tiếng Anh là bản chuẩn của trang này.*

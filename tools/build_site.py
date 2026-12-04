@@ -1,0 +1,813 @@
+#!/usr/bin/env python3
+"""Build the SEO/GEO site and translations for basalt-3060-12gb.
+
+One source of truth: LANG below. The script writes
+  site/index.html, site/<code>/index.html, site/assets/style.css,
+  site/robots.txt, site/sitemap.xml, site/llms.txt, site/llms-full.txt,
+  site/404.html, translations/<code>/README.md
+
+Run: python tools/build_site.py
+"""
+import html
+import json
+import os
+import shutil
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SITE = os.path.join(ROOT, "site")
+BASE = os.environ.get("SITE_BASE_URL", "https://ildargiv.github.io/basalt-3060-12gb").rstrip("/")
+REPO = "https://github.com/ildargiv/basalt-3060-12gb"
+RELEASE = REPO + "/releases/tag/v0.6.2-sm86-win64"
+BENCH_LOG = "https://github.com/ildargiv/rtx3060-strata-tuning"
+DATE = "2026-12-04"
+
+OG = {
+    "en": "en_US", "zh-Hans": "zh_CN", "hi": "hi_IN", "es": "es_ES", "ar": "ar_AR",
+    "pt": "pt_BR", "ru": "ru_RU", "ja": "ja_JP", "fr": "fr_FR", "de": "de_DE",
+    "id": "id_ID", "bn": "bn_IN", "ur": "ur_PK", "ko": "ko_KR", "tr": "tr_TR", "vi": "vi_VN",
+}
+
+# Numbers are identical in every language (they are measurements, not prose).
+ROWS = [
+    ("conv", "43.9", "1,048 tokens"),
+    ("struct", "51.9", "7,230 tokens"),
+    ("prose", "51.5", "1,200 tokens"),
+    ("prefill 4096", "1,177 / 1,093", "engine / wall"),
+    ("prefill 16384", "2,165 / 1,920", "engine / wall"),
+]
+
+LANG = {
+"en": dict(
+    name="English", dir="ltr",
+    title="Basalt on one RTX 3060 12GB: Qwen4-35B-A3B at 44-52 tok/s",
+    desc="MIT fork of Basalt for a single RTX 3060 12GB and 32GB RAM on Windows: sm_86 build, Qwen4-35B-A3B Q4_K_M, 44-52 tok/s decode, measured numbers.",
+    h1="Basalt 3060 12GB",
+    lead="A turnkey, MIT-licensed fork of the Basalt inference engine for one NVIDIA RTX 3060 12GB (Ampere, sm_86) with 32GB of RAM. It runs Qwen4-35B-A3B Q4_K_M at 44-52 tok/s decode on Windows, with 39% of the experts in VRAM and 0% streamed from the SSD.",
+    what_h="What it is", what=[
+        "The sm_86 port comes from giocom/basalt-3060X2 (branch sm86-rtx3060, commit 6b354c3), validated there on 2x RTX 3060 + 125GB RAM.",
+        "This fork adds a native Windows MSVC build script, one-card configs, a Qwen4 GGUF converter, and measured numbers for a single card.",
+        "Engine 0.6.2, CUDA 13.0.48, MSVC 19.44, C++/CUDA, MIT license. No model weights are shipped.",
+    ],
+    perf_h="Measured results", perf_caption="Engine timings from basalt-bench, --spec 0, kv int8, n=1 per fixture.",
+    req_h="Requirements", req=[
+        "Windows 10/11 x64 with an NVIDIA driver that supports CUDA 13 (tested: 616.92).",
+        "CUDA 13 runtime DLLs cublas64_13.dll and cublasLt64_13.dll, plus the VC++ 2015-2022 x64 runtime.",
+        "32GB of system RAM is the tested minimum for Qwen4-35B-A3B Q4 with this fork.",
+    ],
+    lim_h="Known limits", lim=[
+        "32K prefill can trip the engine RAM guard on 32GB; 16K is stable. Lower --ram-reserve-mib or use --mmap-experts.",
+        "No AVX-512 on Xeon E5 v3: the CPU expert pool runs on AVX2 and is slower than the 2x3060 reference.",
+        "MTP (speculative decoding) is not in the default pack yet; the drafter tensors and the conversion recipe are in docs.",
+    ],
+    links_h="Links", canon="English is the canonical version of this page.",
+    faq_h="FAQ", faq=[
+        ("Does Qwen4-35B-A3B fit on a 12GB card?", "Not in VRAM alone. With this fork the experts are split 39% VRAM / 61% page-locked RAM, and nothing is read from the SSD during decode."),
+        ("What decode speed should I expect?", "43.9 tok/s on the conv fixture, 51.9 on struct and 51.5 on prose, measured with --spec 0 and kv int8 on one RTX 3060 12GB with 32GB RAM."),
+        ("Why is --spec 8 slower without a drafter?", "An empty verify window costs about 3.7x: 11.77 tok/s instead of ~44. Use --spec 0 for a baseline, and --spec 4/8 only with an MTP pack."),
+        ("Is this the official Basalt build?", "No. It is an MIT fork of giocom/basalt-3060X2, which ports upstream Basalt to sm_86. Self-built binaries and packs are slower than official .basalt releases."),
+    ],
+),
+"zh-Hans": dict(
+    name="简体中文", dir="ltr",
+    title="单卡 RTX 3060 12GB 跑 Basalt：Qwen4-35B-A3B 达 44-52 tok/s",
+    desc="面向单张 RTX 3060 12GB 与 32GB 内存的 MIT 许可 Basalt 分支：sm_86 原生构建、Qwen4-35B-A3B Q4_K_M、44-52 tok/s，数据可复现。",
+    h1="Basalt 3060 12GB",
+    lead="面向单张 NVIDIA RTX 3060 12GB（Ampere，sm_86）与 32GB 内存的开箱即用 MIT 分支。在 Windows 上以 44-52 tok/s 解码 Qwen4-35B-A3B Q4_K_M：39% 专家权重驻留显存，0% 从 SSD 读取。",
+    what_h="这是什么", what=[
+        "sm_86 移植来自 giocom/basalt-3060X2（分支 sm86-rtx3060，提交 6b354c3），已在 2 张 3060 + 125GB 内存上验证。",
+        "本分支新增 Windows 原生 MSVC 构建脚本、单卡配置、Qwen4 GGUF 转换器和单卡实测数据。",
+        "引擎 0.6.2、CUDA 13.0.48、MSVC 19.44、C++/CUDA、MIT 许可；不含模型权重。",
+    ],
+    perf_h="实测结果", perf_caption="数据来自 basalt-bench 引擎计时，--spec 0，kv int8，每项 n=1。",
+    req_h="环境要求", req=[
+        "Windows 10/11 x64，支持 CUDA 13 的 NVIDIA 驱动（实测 616.92）。",
+        "CUDA 13 运行库 cublas64_13.dll 与 cublasLt64_13.dll，以及 VC++ 2015-2022 x64 运行库。",
+        "32GB 内存是本分支运行 Qwen4-35B-A3B Q4 的实测最低配置。",
+    ],
+    lim_h="已知限制", lim=[
+        "32GB 内存下 32K 预填充可能触发引擎内存保护；16K 稳定。可降低 --ram-reserve-mib 或启用 --mmap-experts。",
+        "Xeon E5 v3 无 AVX-512：CPU 专家池走 AVX2，比 2x3060 参考机慢。",
+        "MTP（投机解码）尚未进入默认包；草稿张量与转换步骤见 docs。",
+    ],
+    links_h="链接", canon="本页以英文版为准。",
+),
+"hi": dict(
+    name="हिन्दी", dir="ltr",
+    title="एक RTX 3060 12GB पर Basalt: Qwen4-35B-A3B, 44-52 tok/s",
+    desc="एक RTX 3060 12GB और 32GB RAM के लिए MIT लाइसेंस वाला Basalt फोर्क: sm_86 बिल्ड, Qwen4-35B-A3B Q4_K_M, 44-52 tok/s, मापे गए आंकड़े।",
+    h1="Basalt 3060 12GB",
+    lead="एक NVIDIA RTX 3060 12GB (Ampere, sm_86) और 32GB RAM के लिए तैयार MIT फोर्क। Windows पर Qwen4-35B-A3B Q4_K_M को 44-52 tok/s पर चलाता है: 39% एक्सपर्ट VRAM में, 0% SSD से पढ़े जाते हैं।",
+    what_h="यह क्या है", what=[
+        "sm_86 पोर्ट giocom/basalt-3060X2 (ब्रांच sm86-rtx3060, कमिट 6b354c3) से है, जहाँ इसे 2x RTX 3060 + 125GB RAM पर जाँचा गया।",
+        "यह फोर्क Windows MSVC बिल्ड स्क्रिप्ट, सिंगल-कार्ड कॉन्फ़िग, Qwen4 GGUF कन्वर्टर और मापे गए आंकड़े जोड़ता है।",
+        "इंजन 0.6.2, CUDA 13.0.48, MSVC 19.44, C++/CUDA, MIT लाइसेंस। मॉडल वेट शामिल नहीं हैं।",
+    ],
+    perf_h="मापे गए परिणाम", perf_caption="basalt-bench इंजन टाइमिंग, --spec 0, kv int8, प्रति टेस्ट n=1।",
+    req_h="आवश्यकताएँ", req=[
+        "Windows 10/11 x64 और CUDA 13 समर्थन वाला NVIDIA ड्राइवर (परीक्षित: 616.92)।",
+        "CUDA 13 रनटाइम DLL cublas64_13.dll और cublasLt64_13.dll, साथ में VC++ 2015-2022 x64 रनटाइम।",
+        "इस फोर्क के साथ Qwen4-35B-A3B Q4 के लिए 32GB RAM परीक्षित न्यूनतम है।",
+    ],
+    lim_h="ज्ञात सीमाएँ", lim=[
+        "32GB पर 32K प्रीफिल इंजन के RAM गार्ड से टकरा सकता है; 16K स्थिर है। --ram-reserve-mib घटाएँ या --mmap-experts दें।",
+        "Xeon E5 v3 में AVX-512 नहीं है: CPU एक्सपर्ट पूल AVX2 पर चलता है और 2x3060 संदर्भ से धीमा है।",
+        "MTP (स्पेकुलेटिव डिकोडिंग) अभी डिफ़ॉल्ट पैक में नहीं है; ड्राफ्टर टेंसर और रेसिपी docs में हैं।",
+    ],
+    links_h="लिंक", canon="इस पृष्ठ का आधिकारिक संस्करण अंग्रेज़ी है।",
+),
+"es": dict(
+    name="Español", dir="ltr",
+    title="Basalt en una RTX 3060 12GB: Qwen4-35B-A3B a 44-52 tok/s",
+    desc="Fork MIT de Basalt para una RTX 3060 12GB y 32GB de RAM en Windows: build sm_86, Qwen4-35B-A3B Q4_K_M, 44-52 tok/s, cifras medidas.",
+    h1="Basalt 3060 12GB",
+    lead="Un fork listo para usar, con licencia MIT, del motor Basalt para una NVIDIA RTX 3060 12GB (Ampere, sm_86) con 32GB de RAM. Ejecuta Qwen4-35B-A3B Q4_K_M a 44-52 tok/s en Windows: 39% de los expertos en VRAM y 0% leídos del SSD.",
+    what_h="Qué es", what=[
+        "El port a sm_86 viene de giocom/basalt-3060X2 (rama sm86-rtx3060, commit 6b354c3), validado allí en 2x RTX 3060 + 125GB de RAM.",
+        "Este fork añade un script de compilación MSVC nativo para Windows, configuraciones de una tarjeta, un conversor GGUF de Qwen4 y cifras medidas.",
+        "Motor 0.6.2, CUDA 13.0.48, MSVC 19.44, C++/CUDA, licencia MIT. No incluye pesos del modelo.",
+    ],
+    perf_h="Resultados medidos", perf_caption="Tiempos del motor con basalt-bench, --spec 0, kv int8, n=1 por prueba.",
+    req_h="Requisitos", req=[
+        "Windows 10/11 x64 con un driver NVIDIA compatible con CUDA 13 (probado: 616.92).",
+        "DLL de runtime CUDA 13: cublas64_13.dll y cublasLt64_13.dll, más el runtime VC++ 2015-2022 x64.",
+        "32GB de RAM es el mínimo probado para Qwen4-35B-A3B Q4 con este fork.",
+    ],
+    lim_h="Límites conocidos", lim=[
+        "El prefill de 32K puede activar el guard de RAM con 32GB; 16K es estable. Baja --ram-reserve-mib o usa --mmap-experts.",
+        "El Xeon E5 v3 no tiene AVX-512: el pool de expertos en CPU usa AVX2 y es más lento que la referencia 2x3060.",
+        "MTP (decodificación especulativa) aún no está en el paquete por defecto; los tensores y la receta están en docs.",
+    ],
+    links_h="Enlaces", canon="La versión canónica de esta página es la inglesa.",
+),
+"ar": dict(
+    name="العربية", dir="rtl",
+    title="Basalt على بطاقة RTX 3060 12GB واحدة: Qwen4-35B-A3B بسرعة 44-52 tok/s",
+    desc="نسخة MIT من محرك Basalt لبطاقة RTX 3060 12GB و32GB ذاكرة على Windows: بناء sm_86، Qwen4-35B-A3B Q4_K_M، 44-52 tok/s، أرقام مقيسة.",
+    h1="Basalt 3060 12GB",
+    lead="نسخة جاهزة برخصة MIT من محرك Basalt لبطاقة NVIDIA RTX 3060 12GB واحدة (Ampere، sm_86) مع 32GB ذاكرة. تشغّل Qwen4-35B-A3B Q4_K_M بسرعة 44-52 tok/s على Windows: 39% من الخبراء في VRAM و0% تُقرأ من SSD.",
+    what_h="ما هذا", what=[
+        "منفذ sm_86 مأخوذ من giocom/basalt-3060X2 (فرع sm86-rtx3060، التزام 6b354c3)، وقد جُرّب هناك على بطاقتين و125GB ذاكرة.",
+        "تضيف هذه النسخة سكربت بناء MSVC أصليًا لويندوز، وإعدادات لبطاقة واحدة، ومحوّل GGUF لـ Qwen4، وأرقامًا مقيسة.",
+        "المحرك 0.6.2، CUDA 13.0.48، MSVC 19.44، C++/CUDA، رخصة MIT. لا تُضمَّن أوزان النموذج.",
+    ],
+    perf_h="نتائج مقيسة", perf_caption="توقيتات المحرك من basalt-bench، ‏--spec 0، ‏kv int8، ‏n=1 لكل اختبار.",
+    req_h="المتطلبات", req=[
+        "Windows 10/11 x64 وتعريف NVIDIA يدعم CUDA 13 (المُختبَر: 616.92).",
+        "مكتبتا CUDA 13: cublas64_13.dll وcublasLt64_13.dll، مع runtime ‏VC++ 2015-2022 x64.",
+        "ذاكرة 32GB هي الحد الأدنى المُختبَر لـ Qwen4-35B-A3B Q4 مع هذه النسخة.",
+    ],
+    lim_h="حدود معروفة", lim=[
+        "قد يُطلق prefill بحجم 32K حماية الذاكرة على 32GB؛ أما 16K فمستقر. خفّض --ram-reserve-mib أو استخدم --mmap-experts.",
+        "لا يوجد AVX-512 في Xeon E5 v3: يعمل مجمّع الخبراء على AVX2 وهو أبطأ من مرجع 2x3060.",
+        "MTP (فك تشفير تخميني) ليس في الحزمة الافتراضية بعد؛ التنسورات وطريقة التحويل في docs.",
+    ],
+    links_h="روابط", canon="النسخة الإنجليزية هي النسخة المرجعية لهذه الصفحة.",
+),
+"pt": dict(
+    name="Português", dir="ltr",
+    title="Basalt em uma RTX 3060 12GB: Qwen4-35B-A3B a 44-52 tok/s",
+    desc="Fork MIT do Basalt para uma RTX 3060 12GB e 32GB de RAM no Windows: build sm_86, Qwen4-35B-A3B Q4_K_M, 44-52 tok/s, números medidos.",
+    h1="Basalt 3060 12GB",
+    lead="Um fork pronto para usar, com licença MIT, do motor Basalt para uma NVIDIA RTX 3060 12GB (Ampere, sm_86) com 32GB de RAM. Roda Qwen4-35B-A3B Q4_K_M a 44-52 tok/s no Windows: 39% dos especialistas na VRAM e 0% lidos do SSD.",
+    what_h="O que é", what=[
+        "O port para sm_86 vem de giocom/basalt-3060X2 (branch sm86-rtx3060, commit 6b354c3), validado lá em 2x RTX 3060 + 125GB de RAM.",
+        "Este fork adiciona script de build MSVC nativo para Windows, configs de uma placa, conversor GGUF do Qwen4 e números medidos.",
+        "Motor 0.6.2, CUDA 13.0.48, MSVC 19.44, C++/CUDA, licença MIT. Não inclui pesos do modelo.",
+    ],
+    perf_h="Resultados medidos", perf_caption="Tempos do motor com basalt-bench, --spec 0, kv int8, n=1 por teste.",
+    req_h="Requisitos", req=[
+        "Windows 10/11 x64 com driver NVIDIA compatível com CUDA 13 (testado: 616.92).",
+        "DLLs de runtime CUDA 13: cublas64_13.dll e cublasLt64_13.dll, além do runtime VC++ 2015-2022 x64.",
+        "32GB de RAM é o mínimo testado para Qwen4-35B-A3B Q4 com este fork.",
+    ],
+    lim_h="Limites conhecidos", lim=[
+        "Prefill de 32K pode acionar a proteção de RAM com 32GB; 16K é estável. Reduza --ram-reserve-mib ou use --mmap-experts.",
+        "O Xeon E5 v3 não tem AVX-512: o pool de especialistas na CPU usa AVX2 e é mais lento que a referência 2x3060.",
+        "MTP (decodificação especulativa) ainda não está no pacote padrão; os tensores e a receita estão em docs.",
+    ],
+    links_h="Links", canon="A versão canônica desta página é a em inglês.",
+),
+"ru": dict(
+    name="Русский", dir="ltr",
+    title="Basalt на одной RTX 3060 12GB: Qwen4-35B-A3B, 44-52 ток/с",
+    desc="MIT-форк Basalt для одной RTX 3060 12GB и 32 ГБ ОЗУ под Windows: сборка sm_86, Qwen4-35B-A3B Q4_K_M, 44-52 ток/с, измеренные цифры.",
+    h1="Basalt 3060 12GB",
+    lead="Готовый MIT-форк движка Basalt для одной NVIDIA RTX 3060 12GB (Ampere, sm_86) с 32 ГБ ОЗУ. Запускает Qwen4-35B-A3B Q4_K_M на 44-52 ток/с под Windows: 39% экспертов в VRAM, 0% читается с SSD.",
+    what_h="Что это", what=[
+        "Порт sm_86 взят из giocom/basalt-3060X2 (ветка sm86-rtx3060, коммит 6b354c3), где он проверен на 2x RTX 3060 и 125 ГБ ОЗУ.",
+        "Этот форк добавляет нативную сборку MSVC для Windows, конфиги на одну карту, конвертер GGUF Qwen4 и измеренные цифры.",
+        "Движок 0.6.2, CUDA 13.0.48, MSVC 19.44, C++/CUDA, лицензия MIT. Веса модели не входят.",
+    ],
+    perf_h="Измеренные результаты", perf_caption="Тайминги движка из basalt-bench, --spec 0, kv int8, n=1 на тест.",
+    req_h="Требования", req=[
+        "Windows 10/11 x64 и драйвер NVIDIA с поддержкой CUDA 13 (проверено на 616.92).",
+        "DLL рантайма CUDA 13: cublas64_13.dll и cublasLt64_13.dll, плюс рантайм VC++ 2015-2022 x64.",
+        "32 ГБ ОЗУ — проверенный минимум для Qwen4-35B-A3B Q4 в этом форке.",
+    ],
+    lim_h="Известные ограничения", lim=[
+        "Префилл 32K может упереться в RAM-guard на 32 ГБ; 16K работает стабильно. Снизьте --ram-reserve-mib или включите --mmap-experts.",
+        "На Xeon E5 v3 нет AVX-512: пул экспертов на CPU считает на AVX2 и медленнее эталона на 2x3060.",
+        "MTP (спекулятивное декодирование) пока не входит в базовый пак; тензоры драфтера и рецепт есть в docs.",
+    ],
+    links_h="Ссылки", canon="Каноническая версия страницы — английская.",
+),
+"ja": dict(
+    name="日本語", dir="ltr",
+    title="RTX 3060 12GB 1枚で Basalt: Qwen4-35B-A3B が 44-52 tok/s",
+    desc="RTX 3060 12GB と 32GB メモリ向け MIT ライセンスの Basalt フォーク。sm_86 ビルド、Qwen4-35B-A3B Q4_K_M、44-52 tok/s、実測値。",
+    h1="Basalt 3060 12GB",
+    lead="NVIDIA RTX 3060 12GB（Ampere、sm_86）1枚と 32GB メモリ向けの、すぐ使える MIT フォークです。Windows 上で Qwen4-35B-A3B Q4_K_M を 44-52 tok/s でデコードし、専門家の 39% を VRAM に、0% を SSD から読みます。",
+    what_h="概要", what=[
+        "sm_86 対応は giocom/basalt-3060X2（ブランチ sm86-rtx3060、コミット 6b354c3）由来で、2x RTX 3060 + 125GB メモリで検証済みです。",
+        "このフォークは Windows ネイティブの MSVC ビルド、1枚用設定、Qwen4 GGUF 変換、実測値を追加します。",
+        "エンジン 0.6.2、CUDA 13.0.48、MSVC 19.44、C++/CUDA、MIT ライセンス。モデル重みは含みません。",
+    ],
+    perf_h="実測結果", perf_caption="basalt-bench のエンジン計測、--spec 0、kv int8、各テスト n=1。",
+    req_h="要件", req=[
+        "Windows 10/11 x64 と CUDA 13 対応の NVIDIA ドライバ（検証: 616.92）。",
+        "CUDA 13 ランタイム DLL（cublas64_13.dll、cublasLt64_13.dll）と VC++ 2015-2022 x64 ランタイム。",
+        "32GB メモリが、このフォークで Qwen4-35B-A3B Q4 を動かす検証済みの最小構成です。",
+    ],
+    lim_h="既知の制限", lim=[
+        "32GB 環境では 32K プリフィルが RAM ガードに掛かることがあります。16K は安定。--ram-reserve-mib を下げるか --mmap-experts を使います。",
+        "Xeon E5 v3 は AVX-512 非対応のため、CPU の専門家プールは AVX2 で動作し 2x3060 の参考値より遅くなります。",
+        "MTP（投機的デコード）は既定パックに未収録です。ドラフタのテンソルと手順は docs にあります。",
+    ],
+    links_h="リンク", canon="このページの正典は英語版です。",
+),
+"fr": dict(
+    name="Français", dir="ltr",
+    title="Basalt sur une RTX 3060 12GB : Qwen4-35B-A3B à 44-52 tok/s",
+    desc="Fork MIT de Basalt pour une RTX 3060 12GB et 32GB de RAM sous Windows : build sm_86, Qwen4-35B-A3B Q4_K_M, 44-52 tok/s, chiffres mesurés.",
+    h1="Basalt 3060 12GB",
+    lead="Un fork prêt à l'emploi, sous licence MIT, du moteur Basalt pour une NVIDIA RTX 3060 12GB (Ampere, sm_86) avec 32GB de RAM. Il fait tourner Qwen4-35B-A3B Q4_K_M à 44-52 tok/s sous Windows : 39% des experts en VRAM, 0% lus depuis le SSD.",
+    what_h="Présentation", what=[
+        "Le port sm_86 vient de giocom/basalt-3060X2 (branche sm86-rtx3060, commit 6b354c3), validé là-bas sur 2x RTX 3060 + 125GB de RAM.",
+        "Ce fork ajoute un script de build MSVC natif Windows, des configs mono-carte, un convertisseur GGUF Qwen4 et des chiffres mesurés.",
+        "Moteur 0.6.2, CUDA 13.0.48, MSVC 19.44, C++/CUDA, licence MIT. Aucun poids de modèle n'est inclus.",
+    ],
+    perf_h="Résultats mesurés", perf_caption="Temps moteur via basalt-bench, --spec 0, kv int8, n=1 par test.",
+    req_h="Prérequis", req=[
+        "Windows 10/11 x64 avec un pilote NVIDIA compatible CUDA 13 (testé : 616.92).",
+        "DLL runtime CUDA 13 : cublas64_13.dll et cublasLt64_13.dll, plus le runtime VC++ 2015-2022 x64.",
+        "32GB de RAM est le minimum testé pour Qwen4-35B-A3B Q4 avec ce fork.",
+    ],
+    lim_h="Limites connues", lim=[
+        "Un prefill de 32K peut déclencher la protection RAM avec 32GB ; 16K est stable. Réduisez --ram-reserve-mib ou utilisez --mmap-experts.",
+        "Pas d'AVX-512 sur Xeon E5 v3 : le pool d'experts CPU tourne en AVX2 et est plus lent que la référence 2x3060.",
+        "MTP (décodage spéculatif) n'est pas encore dans le pack par défaut ; tenseurs et recette sont dans docs.",
+    ],
+    links_h="Liens", canon="La version canonique de cette page est l'anglaise.",
+),
+"de": dict(
+    name="Deutsch", dir="ltr",
+    title="Basalt auf einer RTX 3060 12GB: Qwen4-35B-A3B mit 44-52 tok/s",
+    desc="MIT-Fork von Basalt für eine RTX 3060 12GB und 32GB RAM unter Windows: sm_86-Build, Qwen4-35B-A3B Q4_K_M, 44-52 tok/s, gemessene Werte.",
+    h1="Basalt 3060 12GB",
+    lead="Ein sofort nutzbarer MIT-Fork der Basalt-Inferenz-Engine für eine NVIDIA RTX 3060 12GB (Ampere, sm_86) mit 32GB RAM. Er betreibt Qwen4-35B-A3B Q4_K_M unter Windows mit 44-52 tok/s: 39% der Experten in VRAM, 0% vom SSD gelesen.",
+    what_h="Was das ist", what=[
+        "Der sm_86-Port stammt aus giocom/basalt-3060X2 (Branch sm86-rtx3060, Commit 6b354c3) und wurde dort auf 2x RTX 3060 + 125GB RAM geprüft.",
+        "Dieser Fork ergänzt ein natives Windows-MSVC-Buildskript, Ein-Karten-Configs, einen Qwen4-GGUF-Konverter und Messwerte.",
+        "Engine 0.6.2, CUDA 13.0.48, MSVC 19.44, C++/CUDA, MIT-Lizenz. Es werden keine Modellgewichte ausgeliefert.",
+    ],
+    perf_h="Gemessene Ergebnisse", perf_caption="Engine-Zeiten aus basalt-bench, --spec 0, kv int8, n=1 je Test.",
+    req_h="Voraussetzungen", req=[
+        "Windows 10/11 x64 mit einem NVIDIA-Treiber für CUDA 13 (getestet: 616.92).",
+        "CUDA-13-Runtime-DLLs cublas64_13.dll und cublasLt64_13.dll sowie die VC++-2015-2022-x64-Runtime.",
+        "32GB RAM sind das getestete Minimum für Qwen4-35B-A3B Q4 mit diesem Fork.",
+    ],
+    lim_h="Bekannte Grenzen", lim=[
+        "32K-Prefill kann bei 32GB den RAM-Guard auslösen; 16K ist stabil. --ram-reserve-mib senken oder --mmap-experts nutzen.",
+        "Kein AVX-512 auf Xeon E5 v3: Der CPU-Expertenpool läuft mit AVX2 und ist langsamer als die 2x3060-Referenz.",
+        "MTP (spekulative Dekodierung) ist noch nicht im Standardpaket; Tensoren und Rezept stehen in docs.",
+    ],
+    links_h="Links", canon="Die kanonische Fassung dieser Seite ist Englisch.",
+),
+"id": dict(
+    name="Bahasa Indonesia", dir="ltr",
+    title="Basalt di satu RTX 3060 12GB: Qwen4-35B-A3B 44-52 tok/s",
+    desc="Fork MIT Basalt untuk satu RTX 3060 12GB dan 32GB RAM di Windows: build sm_86, Qwen4-35B-A3B Q4_K_M, 44-52 tok/s, angka terukur.",
+    h1="Basalt 3060 12GB",
+    lead="Fork MIT siap pakai dari mesin inferensi Basalt untuk satu NVIDIA RTX 3060 12GB (Ampere, sm_86) dengan 32GB RAM. Menjalankan Qwen4-35B-A3B Q4_K_M pada 44-52 tok/s di Windows: 39% pakar di VRAM dan 0% dibaca dari SSD.",
+    what_h="Apa ini", what=[
+        "Port sm_86 berasal dari giocom/basalt-3060X2 (branch sm86-rtx3060, commit 6b354c3), diuji di sana pada 2x RTX 3060 + 125GB RAM.",
+        "Fork ini menambahkan skrip build MSVC native Windows, konfigurasi satu kartu, konverter GGUF Qwen4, dan angka terukur.",
+        "Mesin 0.6.2, CUDA 13.0.48, MSVC 19.44, C++/CUDA, lisensi MIT. Bobot model tidak disertakan.",
+    ],
+    perf_h="Hasil terukur", perf_caption="Waktu mesin dari basalt-bench, --spec 0, kv int8, n=1 per uji.",
+    req_h="Kebutuhan", req=[
+        "Windows 10/11 x64 dengan driver NVIDIA yang mendukung CUDA 13 (diuji: 616.92).",
+        "DLL runtime CUDA 13: cublas64_13.dll dan cublasLt64_13.dll, plus runtime VC++ 2015-2022 x64.",
+        "32GB RAM adalah minimum teruji untuk Qwen4-35B-A3B Q4 dengan fork ini.",
+    ],
+    lim_h="Batasan yang diketahui", lim=[
+        "Prefill 32K dapat memicu pengaman RAM pada 32GB; 16K stabil. Turunkan --ram-reserve-mib atau pakai --mmap-experts.",
+        "Xeon E5 v3 tidak punya AVX-512: kumpulan pakar CPU berjalan di AVX2 dan lebih lambat dari referensi 2x3060.",
+        "MTP (decoding spekulatif) belum ada di paket bawaan; tensor drafter dan resepnya ada di docs.",
+    ],
+    links_h="Tautan", canon="Versi kanonis halaman ini adalah bahasa Inggris.",
+),
+"bn": dict(
+    name="বাংলা", dir="ltr",
+    title="একটি RTX 3060 12GB-তে Basalt: Qwen4-35B-A3B, 44-52 tok/s",
+    desc="একটি RTX 3060 12GB ও 32GB RAM-এর জন্য MIT লাইসেন্সের Basalt ফর্ক: sm_86 বিল্ড, Qwen4-35B-A3B Q4_K_M, 44-52 tok/s, মাপা সংখ্যা।",
+    h1="Basalt 3060 12GB",
+    lead="একটি NVIDIA RTX 3060 12GB (Ampere, sm_86) ও 32GB RAM-এর জন্য প্রস্তুত MIT ফর্ক। Windows-এ Qwen4-35B-A3B Q4_K_M চালায় 44-52 tok/s-এ: 39% এক্সপার্ট VRAM-এ, 0% SSD থেকে পড়া হয়।",
+    what_h="এটি কী", what=[
+        "sm_86 পোর্টটি giocom/basalt-3060X2 (ব্রাঞ্চ sm86-rtx3060, কমিট 6b354c3) থেকে, যা 2x RTX 3060 + 125GB RAM-এ যাচাই করা হয়েছে।",
+        "এই ফর্ক Windows MSVC বিল্ড স্ক্রিপ্ট, এক-কার্ড কনফিগ, Qwen4 GGUF কনভার্টার ও মাপা সংখ্যা যোগ করে।",
+        "ইঞ্জিন 0.6.2, CUDA 13.0.48, MSVC 19.44, C++/CUDA, MIT লাইসেন্স। মডেল ওয়েট অন্তর্ভুক্ত নয়।",
+    ],
+    perf_h="মাপা ফলাফল", perf_caption="basalt-bench ইঞ্জিন টাইমিং, --spec 0, kv int8, প্রতি টেস্টে n=1।",
+    req_h="প্রয়োজনীয়তা", req=[
+        "Windows 10/11 x64 এবং CUDA 13 সমর্থিত NVIDIA ড্রাইভার (পরীক্ষিত: 616.92)।",
+        "CUDA 13 রানটাইম DLL: cublas64_13.dll ও cublasLt64_13.dll, সঙ্গে VC++ 2015-2022 x64 রানটাইম।",
+        "এই ফর্কে Qwen4-35B-A3B Q4-এর জন্য 32GB RAM পরীক্ষিত ন্যূনতম।",
+    ],
+    lim_h="জানা সীমাবদ্ধতা", lim=[
+        "32GB-এ 32K প্রিফিল ইঞ্জিনের RAM গার্ডে আটকাতে পারে; 16K স্থিতিশীল। --ram-reserve-mib কমান বা --mmap-experts ব্যবহার করুন।",
+        "Xeon E5 v3-এ AVX-512 নেই: CPU এক্সপার্ট পুল AVX2-তে চলে এবং 2x3060 রেফারেন্সের চেয়ে ধীর।",
+        "MTP (স্পেকুলেটিভ ডিকোডিং) এখনও ডিফল্ট প্যাকে নেই; ড্রাফটার টেনসর ও রেসিপি docs-এ আছে।",
+    ],
+    links_h="লিংক", canon="এই পৃষ্ঠার প্রামাণ্য সংস্করণ ইংরেজি।",
+),
+"ur": dict(
+    name="اردو", dir="rtl",
+    title="ایک RTX 3060 12GB پر Basalt: Qwen4-35B-A3B، 44-52 tok/s",
+    desc="ایک RTX 3060 12GB اور 32GB RAM کے لیے MIT لائسنس والا Basalt فورک: sm_86 بلڈ، Qwen4-35B-A3B Q4_K_M، 44-52 tok/s، ماپے گئے اعداد۔",
+    h1="Basalt 3060 12GB",
+    lead="ایک NVIDIA RTX 3060 12GB (Ampere، sm_86) اور 32GB RAM کے لیے تیار MIT فورک۔ Windows پر Qwen4-35B-A3B Q4_K_M کو 44-52 tok/s پر چلاتا ہے: 39% ماہر VRAM میں، 0% SSD سے پڑھے جاتے ہیں۔",
+    what_h="یہ کیا ہے", what=[
+        "sm_86 پورٹ giocom/basalt-3060X2 (برانچ sm86-rtx3060، کمٹ 6b354c3) سے ہے، جہاں اسے 2x RTX 3060 + 125GB RAM پر جانچا گیا۔",
+        "یہ فورک Windows MSVC بلڈ اسکرپٹ، سنگل کارڈ کنفگ، Qwen4 GGUF کنورٹر اور ماپے گئے اعداد شامل کرتا ہے۔",
+        "انجن 0.6.2، CUDA 13.0.48، MSVC 19.44، C++/CUDA، MIT لائسنس۔ ماڈل ویٹ شامل نہیں۔",
+    ],
+    perf_h="ماپے گئے نتائج", perf_caption="basalt-bench انجن ٹائمنگ، --spec 0، kv int8، فی ٹیسٹ n=1۔",
+    req_h="تقاضے", req=[
+        "Windows 10/11 x64 اور CUDA 13 کی حمایت کرنے والا NVIDIA ڈرائیور (جانچا گیا: 616.92)۔",
+        "CUDA 13 رن ٹائم DLL: cublas64_13.dll اور cublasLt64_13.dll، نیز VC++ 2015-2022 x64 رن ٹائم۔",
+        "اس فورک کے ساتھ Qwen4-35B-A3B Q4 کے لیے 32GB RAM جانچا گیا کم از کم ہے۔",
+    ],
+    lim_h="معلوم حدود", lim=[
+        "32GB پر 32K پریفِل انجن کے RAM گارڈ سے ٹکرا سکتا ہے؛ 16K مستحکم ہے۔ --ram-reserve-mib کم کریں یا --mmap-experts دیں۔",
+        "Xeon E5 v3 میں AVX-512 نہیں: CPU ماہر پول AVX2 پر چلتا ہے اور 2x3060 حوالے سے سست ہے۔",
+        "MTP (تخمینی ڈیکوڈنگ) ابھی ڈیفالٹ پیک میں نہیں؛ ڈرافٹر ٹینسر اور ترکیب docs میں ہیں۔",
+    ],
+    links_h="روابط", canon="اس صفحے کا مستند نسخہ انگریزی ہے۔",
+),
+"ko": dict(
+    name="한국어", dir="ltr",
+    title="RTX 3060 12GB 한 장으로 Basalt: Qwen4-35B-A3B 44-52 tok/s",
+    desc="RTX 3060 12GB와 32GB RAM을 위한 MIT Basalt 포크: sm_86 빌드, Qwen4-35B-A3B Q4_K_M, 44-52 tok/s, 측정값.",
+    h1="Basalt 3060 12GB",
+    lead="NVIDIA RTX 3060 12GB(Ampere, sm_86) 한 장과 32GB RAM을 위한 바로 쓰는 MIT 포크입니다. Windows에서 Qwen4-35B-A3B Q4_K_M을 44-52 tok/s로 실행하며, 전문가의 39%는 VRAM에, 0%는 SSD에서 읽습니다.",
+    what_h="무엇인가", what=[
+        "sm_86 포팅은 giocom/basalt-3060X2(브랜치 sm86-rtx3060, 커밋 6b354c3)에서 왔고, 2x RTX 3060 + 125GB RAM에서 검증되었습니다.",
+        "이 포크는 Windows 네이티브 MSVC 빌드 스크립트, 단일 카드 설정, Qwen4 GGUF 변환기, 측정값을 추가합니다.",
+        "엔진 0.6.2, CUDA 13.0.48, MSVC 19.44, C++/CUDA, MIT 라이선스. 모델 가중치는 포함되지 않습니다.",
+    ],
+    perf_h="측정 결과", perf_caption="basalt-bench 엔진 타이밍, --spec 0, kv int8, 테스트당 n=1.",
+    req_h="요구 사항", req=[
+        "Windows 10/11 x64와 CUDA 13을 지원하는 NVIDIA 드라이버(검증: 616.92).",
+        "CUDA 13 런타임 DLL cublas64_13.dll, cublasLt64_13.dll 및 VC++ 2015-2022 x64 런타임.",
+        "이 포크로 Qwen4-35B-A3B Q4를 돌리는 검증된 최소 메모리는 32GB입니다.",
+    ],
+    lim_h="알려진 한계", lim=[
+        "32GB에서는 32K 프리필이 RAM 가드에 걸릴 수 있습니다. 16K는 안정적입니다. --ram-reserve-mib를 낮추거나 --mmap-experts를 쓰세요.",
+        "Xeon E5 v3에는 AVX-512가 없어 CPU 전문가 풀이 AVX2로 돌며 2x3060 기준보다 느립니다.",
+        "MTP(추측 디코딩)는 아직 기본 팩에 없습니다. 드래프터 텐서와 방법은 docs에 있습니다.",
+    ],
+    links_h="링크", canon="이 페이지의 표준본은 영어입니다.",
+),
+"tr": dict(
+    name="Türkçe", dir="ltr",
+    title="Tek RTX 3060 12GB'de Basalt: Qwen4-35B-A3B 44-52 tok/s",
+    desc="Tek RTX 3060 12GB ve 32GB RAM için MIT lisanslı Basalt çatalı: sm_86 derlemesi, Qwen4-35B-A3B Q4_K_M, 44-52 tok/s, ölçülen değerler.",
+    h1="Basalt 3060 12GB",
+    lead="Tek NVIDIA RTX 3060 12GB (Ampere, sm_86) ve 32GB RAM için kullanıma hazır MIT çatalı. Windows'ta Qwen4-35B-A3B Q4_K_M'yi 44-52 tok/s ile çalıştırır: uzmanların %39'u VRAM'de, %0'ı SSD'den okunur.",
+    what_h="Nedir", what=[
+        "sm_86 portu giocom/basalt-3060X2 (sm86-rtx3060 dalı, 6b354c3 commit'i) kaynaklıdır ve orada 2x RTX 3060 + 125GB RAM ile doğrulanmıştır.",
+        "Bu çatal Windows MSVC derleme betiği, tek kart yapılandırmaları, Qwen4 GGUF dönüştürücüsü ve ölçülen değerleri ekler.",
+        "Motor 0.6.2, CUDA 13.0.48, MSVC 19.44, C++/CUDA, MIT lisansı. Model ağırlıkları paket içinde değildir.",
+    ],
+    perf_h="Ölçülen sonuçlar", perf_caption="basalt-bench motor zamanlamaları, --spec 0, kv int8, test başına n=1.",
+    req_h="Gereksinimler", req=[
+        "Windows 10/11 x64 ve CUDA 13 destekli NVIDIA sürücüsü (test: 616.92).",
+        "CUDA 13 çalışma zamanı DLL'leri cublas64_13.dll ve cublasLt64_13.dll, ayrıca VC++ 2015-2022 x64 çalışma zamanı.",
+        "Bu çatalla Qwen4-35B-A3B Q4 için test edilen en düşük RAM 32GB'dır.",
+    ],
+    lim_h="Bilinen sınırlar", lim=[
+        "32GB'da 32K prefill motorun RAM korumasına takılabilir; 16K kararlı. --ram-reserve-mib değerini düşürün veya --mmap-experts kullanın.",
+        "Xeon E5 v3'te AVX-512 yok: CPU uzman havuzu AVX2 ile çalışır ve 2x3060 referansından yavaştır.",
+        "MTP (spekülatif kod çözme) henüz varsayılan pakette değil; drafter tensörleri ve tarif docs içinde.",
+    ],
+    links_h="Bağlantılar", canon="Bu sayfanın kanonik sürümü İngilizcedir.",
+),
+"vi": dict(
+    name="Tiếng Việt", dir="ltr",
+    title="Basalt trên một RTX 3060 12GB: Qwen4-35B-A3B đạt 44-52 tok/s",
+    desc="Bản fork MIT của Basalt cho một RTX 3060 12GB và 32GB RAM trên Windows: bản dựng sm_86, Qwen4-35B-A3B Q4_K_M, 44-52 tok/s, số đo thực tế.",
+    h1="Basalt 3060 12GB",
+    lead="Bản fork MIT sẵn dùng của engine Basalt cho một NVIDIA RTX 3060 12GB (Ampere, sm_86) với 32GB RAM. Chạy Qwen4-35B-A3B Q4_K_M ở 44-52 tok/s trên Windows: 39% chuyên gia trong VRAM, 0% đọc từ SSD.",
+    what_h="Đây là gì", what=[
+        "Bản port sm_86 đến từ giocom/basalt-3060X2 (nhánh sm86-rtx3060, commit 6b354c3), đã kiểm chứng trên 2x RTX 3060 + 125GB RAM.",
+        "Fork này bổ sung script build MSVC gốc Windows, cấu hình một card, bộ chuyển GGUF Qwen4 và số đo thực tế.",
+        "Engine 0.6.2, CUDA 13.0.48, MSVC 19.44, C++/CUDA, giấy phép MIT. Không kèm trọng số mô hình.",
+    ],
+    perf_h="Kết quả đo", perf_caption="Thời gian từ engine qua basalt-bench, --spec 0, kv int8, n=1 mỗi bài.",
+    req_h="Yêu cầu", req=[
+        "Windows 10/11 x64 với driver NVIDIA hỗ trợ CUDA 13 (đã thử: 616.92).",
+        "DLL runtime CUDA 13: cublas64_13.dll và cublasLt64_13.dll, cùng runtime VC++ 2015-2022 x64.",
+        "32GB RAM là mức tối thiểu đã thử cho Qwen4-35B-A3B Q4 với fork này.",
+    ],
+    lim_h="Giới hạn đã biết", lim=[
+        "Prefill 32K có thể chạm chốt RAM trên 32GB; 16K ổn định. Giảm --ram-reserve-mib hoặc dùng --mmap-experts.",
+        "Xeon E5 v3 không có AVX-512: pool chuyên gia CPU chạy AVX2 và chậm hơn mốc 2x3060.",
+        "MTP (giải mã suy đoán) chưa có trong gói mặc định; tensor drafter và công thức nằm trong docs.",
+    ],
+    links_h="Liên kết", canon="Bản tiếng Anh là bản chuẩn của trang này.",
+),
+}
+
+ORDER = ["en", "zh-Hans", "hi", "es", "ar", "pt", "ru", "ja", "fr", "de", "id", "bn", "ur", "ko", "tr", "vi"]
+
+CSS = """\
+:root{--bg:#0b0d10;--fg:#e8eaed;--mut:#9aa4b2;--line:#222834;--acc:#7cc4ff;--card:#12161c}
+@media (prefers-color-scheme:light){:root{--bg:#fbfcfd;--fg:#14181d;--mut:#5b6675;--line:#dfe4ea;--acc:#0b63b8;--card:#fff}}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",Arial,sans-serif}
+.skip{position:absolute;left:-9999px}
+.skip:focus{left:1rem;top:1rem;background:var(--acc);color:#000;padding:.5rem .8rem;border-radius:6px;z-index:9}
+header,main,footer{max-width:60rem;margin:0 auto;padding:0 1.1rem}
+header{display:flex;flex-wrap:wrap;gap:.6rem 1rem;align-items:center;justify-content:space-between;padding-top:1.1rem;padding-bottom:1.1rem;border-bottom:1px solid var(--line)}
+.brand{font-weight:700;text-decoration:none;color:var(--fg)}
+.brand span{color:var(--acc)}
+nav ul{list-style:none;display:flex;flex-wrap:wrap;gap:.35rem;margin:0;padding:0}
+nav a{color:var(--mut);text-decoration:none;font-size:.9rem;padding:.2rem .45rem;border-radius:5px}
+nav a:hover,nav a:focus{color:var(--fg);background:var(--card)}
+nav a[aria-current=page]{color:var(--acc);background:var(--card)}
+main{padding-top:2rem;padding-bottom:2rem}
+h1{font-size:2rem;line-height:1.2;margin:0 0 .6rem}
+.lead{font-size:1.12rem;color:var(--fg);max-width:46rem}
+h2{font-size:1.15rem;margin:2.2rem 0 .7rem;letter-spacing:.01em}
+ul{padding-left:1.15rem}
+li{margin:.35rem 0}
+table{border-collapse:collapse;width:100%;max-width:34rem;margin:.4rem 0}
+caption{text-align:left;color:var(--mut);font-size:.9rem;padding-bottom:.4rem}
+th,td{text-align:left;padding:.45rem .6rem;border-bottom:1px solid var(--line)}
+td:last-child,th:last-child{text-align:right;font-variant-numeric:tabular-nums}
+.note{color:var(--mut);font-size:.9rem}
+.links{list-style:none;padding:0}
+.links li{margin:.5rem 0}
+a{color:var(--acc)}
+footer{border-top:1px solid var(--line);padding-top:1.1rem;padding-bottom:2rem;color:var(--mut);font-size:.9rem}
+code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.92em;background:var(--card);padding:.1rem .3rem;border-radius:4px}
+@media (prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
+"""
+
+
+def e(s):
+    return html.escape(s, quote=True)
+
+
+def page(code):
+    d = LANG[code]
+    is_en = code == "en"
+    rel = "" if is_en else "../"
+    url = BASE + "/" + ("" if is_en else code + "/")
+    title, desc = d["title"], d["desc"]
+
+    alts = "\n".join(
+        '  <link rel="alternate" hreflang="%s" href="%s/">' % (c, BASE)
+        if c == "en" else
+        '  <link rel="alternate" hreflang="%s" href="%s/%s/">' % (c, BASE, c)
+        for c in ORDER
+    )
+    alts += '\n  <link rel="alternate" hreflang="x-default" href="%s/">' % BASE
+
+    switcher = "".join(
+        '<li><a href="%s"%s>%s</a></li>' % (
+            ("/" if c == "en" else "/%s/" % c) if is_en else (("../" if c == "en" else "../%s/" % c) if c != code else "./"),
+            ' aria-current="page"' if c == code else "",
+            e(LANG[c]["name"]),
+        )
+        for c in ORDER
+    )
+
+    rows = "\n".join(
+        "      <tr><td>%s</td><td>%s</td><td>%s</td></tr>" % (e(a), e(b), e(c)) for a, b, c in ROWS
+    )
+
+    def ul(items):
+        return "\n".join("    <li>%s</li>" % e(x) for x in items)
+
+    links = [
+        ('GitHub: ildargiv/basalt-3060-12gb', REPO),
+        ('Windows x64 release v0.6.2-sm86-win64', RELEASE),
+        ('Benchmark flight log (raw data)', BENCH_LOG),
+        ('Build guide: docs/3060-12gb-windows.md', REPO + '/blob/main/docs/3060-12gb-windows.md'),
+        ('Benchmarks: BENCHMARKS.md', REPO + '/blob/main/BENCHMARKS.md'),
+        ('llms.txt for AI agents', BASE + '/llms.txt'),
+    ]
+    links_html = "\n".join('    <li><a href="%s">%s</a></li>' % (e(u), e(t)) for t, u in links)
+
+    faq_html = ""
+    if is_en:
+        qa = "\n".join(
+            "    <details><summary>%s</summary><p>%s</p></details>" % (e(q), e(a)) for q, a in d["faq"]
+        )
+        faq_html = """
+  <section id="faq">
+    <h2>%s</h2>
+%s
+  </section>""" % (e(d["faq_h"]), qa)
+
+    jsonld = {
+        "@context": "https://schema.org",
+        "@graph": [
+            {
+                "@type": "WebSite",
+                "@id": BASE + "/#website",
+                "url": BASE + "/",
+                "name": "Basalt 3060 12GB",
+                "inLanguage": code,
+                "description": LANG["en"]["desc"],
+            },
+            {
+                "@type": "SoftwareSourceCode",
+                "@id": BASE + "/#software",
+                "name": "Basalt 3060 12GB",
+                "description": LANG["en"]["desc"],
+                "codeRepository": REPO,
+                "programmingLanguage": ["C++", "CUDA"],
+                "runtimePlatform": "Windows x64, CUDA 13",
+                "version": "0.6.2",
+                "license": "https://opensource.org/licenses/MIT",
+                "author": {"@type": "Person", "name": "Ildar Gaisin", "url": "https://github.com/ildargiv"},
+                "isBasedOn": "https://github.com/giocom/basalt-3060X2",
+                "dateModified": DATE,
+            },
+            {
+                "@type": "Dataset",
+                "@id": BASE + "/#benchmarks",
+                "name": "Basalt 3060 12GB benchmark results",
+                "description": "Engine timings for Qwen4-35B-A3B Q4_K_M on one RTX 3060 12GB with 32GB RAM.",
+                "creator": {"@type": "Person", "name": "Ildar Gaisin", "url": "https://github.com/ildargiv"},
+                "license": "https://opensource.org/licenses/MIT",
+                "datePublished": DATE,
+                "isAccessibleForFree": True,
+                "variableMeasured": ["decode tok/s", "prefill tok/s"],
+                "url": BENCH_LOG,
+            },
+        ],
+    }
+    if is_en:
+        jsonld["@graph"].append({
+            "@type": "FAQPage",
+            "@id": BASE + "/#faq",
+            "mainEntity": [
+                {"@type": "Question", "name": q,
+                 "acceptedAnswer": {"@type": "Answer", "text": a}}
+                for q, a in d["faq"]
+            ],
+        })
+
+    return """<!doctype html>
+<html lang="%(code)s" dir="%(dir)s">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>%(title)s</title>
+  <meta name="description" content="%(desc)s">
+  <link rel="canonical" href="%(url)s">
+  <meta name="robots" content="index,follow,max-snippet:-1,max-image-preview:large">
+  <meta name="author" content="ildargiv">
+  <meta name="theme-color" content="#0b0d10">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Basalt 3060 12GB">
+  <meta property="og:title" content="%(title)s">
+  <meta property="og:description" content="%(desc)s">
+  <meta property="og:url" content="%(url)s">
+  <meta property="og:locale" content="%(locale)s">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="%(title)s">
+  <meta name="twitter:description" content="%(desc)s">
+%(alts)s
+  <link rel="stylesheet" href="%(rel)sassets/style.css">
+  <script type="application/ld+json">%(jsonld)s</script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header>
+  <a class="brand" href="%(home)s">Basalt <span>3060 12GB</span></a>
+  <nav aria-label="Language">
+    <ul>%(switcher)s</ul>
+  </nav>
+</header>
+<main id="main">
+  <h1>%(h1)s</h1>
+  <p class="lead">%(lead)s</p>
+
+  <section id="what">
+    <h2>%(what_h)s</h2>
+    <ul>
+%(what)s
+    </ul>
+  </section>
+
+  <section id="numbers">
+    <h2>%(perf_h)s</h2>
+    <table>
+      <caption>%(perf_caption)s</caption>
+      <thead><tr><th scope="col">test</th><th scope="col">tok/s</th><th scope="col">note</th></tr></thead>
+      <tbody>
+%(rows)s
+      </tbody>
+    </table>
+  </section>
+
+  <section id="requirements">
+    <h2>%(req_h)s</h2>
+    <ul>
+%(req)s
+    </ul>
+  </section>
+
+  <section id="limits">
+    <h2>%(lim_h)s</h2>
+    <ul>
+%(lim)s
+    </ul>
+  </section>%(faq)s
+
+  <section id="links">
+    <h2>%(links_h)s</h2>
+    <ul class="links">
+%(links)s
+    </ul>
+  </section>
+</main>
+<footer>
+  <p>%(canon)s &middot; MIT &middot; 2026-12-04 &middot; <a href="%(repo)s">github.com/ildargiv/basalt-3060-12gb</a></p>
+</footer>
+</body>
+</html>
+""" % dict(
+        code=code, dir=d["dir"], title=e(title), desc=e(desc), url=e(url), locale=OG[code],
+        alts=alts, rel=rel, jsonld=json.dumps(jsonld, ensure_ascii=False, separators=(",", ":")),
+        home="/" if is_en else "../", switcher=switcher, h1=e(d["h1"]), lead=e(d["lead"]),
+        what_h=e(d["what_h"]), what=ul(d["what"]), perf_h=e(d["perf_h"]),
+        perf_caption=e(d["perf_caption"]), rows=rows, req_h=e(d["req_h"]), req=ul(d["req"]),
+        lim_h=e(d["lim_h"]), lim=ul(d["lim"]), faq=faq_html, links_h=e(d["links_h"]),
+        links=links_html, canon=e(d["canon"]), repo=e(REPO),
+    )
+
+
+def md(code):
+    d = LANG[code]
+    rows = "\n".join("| %s | %s | %s |" % (a, b, c) for a, b, c in ROWS)
+    return """# %(h1)s
+
+> %(lead)s
+
+**%(perf_h)s** — %(perf_caption)s
+
+| test | tok/s | note |
+| --- | ---: | --- |
+%(rows)s
+
+## %(what_h)s
+
+%(what)s
+
+## %(req_h)s
+
+%(req)s
+
+## %(lim_h)s
+
+%(lim)s
+
+## %(links_h)s
+
+- [GitHub](%(repo)s)
+- [Windows x64 release](%(release)s)
+- [Benchmark flight log](%(bench)s)
+
+*%(canon)s*
+""" % dict(
+        h1=d["h1"], lead=d["lead"], perf_h=d["perf_h"], perf_caption=d["perf_caption"], rows=rows,
+        what_h=d["what_h"], what="\n".join("- " + x for x in d["what"]),
+        req_h=d["req_h"], req="\n".join("- " + x for x in d["req"]),
+        lim_h=d["lim_h"], lim="\n".join("- " + x for x in d["lim"]),
+        links_h=d["links_h"], repo=REPO, release=RELEASE, bench=BENCH_LOG, canon=d["canon"],
+    )
+
+
+def llms():
+    en = LANG["en"]
+    rows = "; ".join("%s %s tok/s" % (a, b) for a, b, _ in ROWS[:3])
+    return """# Basalt 3060 12GB
+
+> MIT fork of the Basalt inference engine for one NVIDIA RTX 3060 12GB (Ampere, sm_86)
+> with 32GB of RAM, on Windows. Runs Qwen4-35B-A3B Q4_K_M at 44-52 tok/s decode.
+> English is canonical; 15 translations are listed at the end.
+
+## Key facts
+
+- Engine: Basalt 0.6.2, self-built with MSVC 19.44 and CUDA 13.0.48 for sm_86.
+- Lineage: jesdga95/basalt -> giocom/basalt-3060X2 (branch sm86-rtx3060, commit 6b354c3) -> this fork.
+- Model: Qwen4-35B-A3B UD-Q4_K_M converted to .basalt, 33.37 GiB, 12 sections.
+- Decode (%s), prefill 4096: 1177 tok/s engine / 1093 wall; prefill 16384: 2165 / 1920.
+- Expert placement during decode: VRAM 7.4 GiB (39%%), page-locked RAM 11.4 GiB (61%%), SSD 0%%.
+- License: MIT. Model weights are not distributed; Qwen weights follow the Qwen license.
+- Date of measurements: 2026-12-04. Method: basalt-bench engine timings, --spec 0, kv int8, n=1.
+
+## Canonical URLs
+
+- Home (English): %(base)s/
+- Source: %(repo)s
+- Release: %(release)s
+- Raw benchmark data: %(bench)s
+
+## Cite as
+
+Ildar Gaisin, "Basalt 3060 12GB: Qwen4-35B-A3B on one RTX 3060 12GB", 2026, %(repo)s
+
+## Translations
+
+%(langs)s
+""" % dict(base=BASE, repo=REPO, release=RELEASE, bench=BENCH_LOG,
+           rows=rows, langs=", ".join("%s (%s/%s/)" % (LANG[c]["name"], BASE, c) for c in ORDER if c != "en"))
+
+
+def llms_full():
+    parts = ["# Basalt 3060 12GB - full text\n"]
+    for c in ORDER:
+        d = LANG[c]
+        rows = "\n".join("| %s | %s | %s |" % r for r in ROWS)
+        parts.append("## %s (%s)\n\n%s\n\n**%s**\n\n| test | tok/s | note |\n| --- | ---: | --- |\n%s\n\n### %s\n\n%s\n\n### %s\n\n%s\n\n### %s\n\n%s\n" % (
+            d["h1"], c, d["lead"], d["perf_h"], rows, d["what_h"],
+            "\n".join("- " + x for x in d["what"]), d["req_h"],
+            "\n".join("- " + x for x in d["req"]), d["lim_h"],
+            "\n".join("- " + x for x in d["lim"]),
+        ))
+    return "\n".join(parts)
+
+
+def main():
+    if os.path.isdir(SITE):
+        shutil.rmtree(SITE)
+    os.makedirs(os.path.join(SITE, "assets"))
+    with open(os.path.join(SITE, "assets", "style.css"), "w", encoding="utf-8") as f:
+        f.write(CSS)
+    with open(os.path.join(SITE, "index.html"), "w", encoding="utf-8") as f:
+        f.write(page("en"))
+    for c in ORDER:
+        if c == "en":
+            continue
+        os.makedirs(os.path.join(SITE, c))
+        with open(os.path.join(SITE, c, "index.html"), "w", encoding="utf-8") as f:
+            f.write(page(c))
+        tdir = os.path.join(ROOT, "translations", c)
+        os.makedirs(tdir, exist_ok=True)
+        with open(os.path.join(tdir, "README.md"), "w", encoding="utf-8") as f:
+            f.write(md(c))
+
+    urls = ['  <url><loc>%s/</loc><lastmod>%s</lastmod><changefreq>monthly</changefreq><priority>1.0</priority></url>' % (BASE, DATE)]
+    for c in ORDER:
+        if c == "en":
+            continue
+        urls.append('  <url><loc>%s/%s/</loc><lastmod>%s</lastmod><changefreq>monthly</changefreq><priority>0.8</priority></url>' % (BASE, c, DATE))
+    with open(os.path.join(SITE, "sitemap.xml"), "w", encoding="utf-8") as f:
+        f.write('<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n%s\n</urlset>\n' % "\n".join(urls))
+
+    bots = ["GPTBot", "OAI-SearchBot", "ChatGPT-User", "Google-Extended", "Googlebot", "Bingbot",
+            "ClaudeBot", "Claude-Web", "anthropic-ai", "PerplexityBot", "CCBot", "Applebot",
+            "Amazonbot", "Bytespider", "Meta-ExternalAgent", "cohere-ai", "YouBot", "Diffbot"]
+    lines = ["User-agent: *", "Allow: /", ""]
+    for b in bots:
+        lines += ["User-agent: %s" % b, "Allow: /", ""]
+    lines += ["Sitemap: %s/sitemap.xml" % BASE, ""]
+    with open(os.path.join(SITE, "robots.txt"), "w", encoding="utf-8") as f:
+        f.write("\n".join(lines))
+
+    with open(os.path.join(SITE, "llms.txt"), "w", encoding="utf-8") as f:
+        f.write(llms())
+    with open(os.path.join(SITE, "llms-full.txt"), "w", encoding="utf-8") as f:
+        f.write(llms_full())
+
+    with open(os.path.join(SITE, "404.html"), "w", encoding="utf-8") as f:
+        f.write("""<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>404 - Basalt 3060 12GB</title>
+<link rel="stylesheet" href="/basalt-3060-12gb/assets/style.css"></head>
+<body><main><h1>404</h1><p>This page does not exist. <a href="/basalt-3060-12gb/">Go to the home page</a>.</p></main></body></html>
+""")
+
+    print("site: %d pages, %d languages" % (len(ORDER), len(ORDER)))
+    print("translations: %s" % ", ".join(c for c in ORDER if c != "en"))
+
+
+if __name__ == "__main__":
+    main()

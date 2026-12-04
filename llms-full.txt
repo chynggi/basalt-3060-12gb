@@ -1,0 +1,513 @@
+# Basalt 3060 12GB - full text
+
+## Basalt 3060 12GB (en)
+
+A turnkey, MIT-licensed fork of the Basalt inference engine for one NVIDIA RTX 3060 12GB (Ampere, sm_86) with 32GB of RAM. It runs Qwen4-35B-A3B Q4_K_M at 44-52 tok/s decode on Windows, with 39% of the experts in VRAM and 0% streamed from the SSD.
+
+**Measured results**
+
+| test | tok/s | note |
+| --- | ---: | --- |
+| conv | 43.9 | 1,048 tokens |
+| struct | 51.9 | 7,230 tokens |
+| prose | 51.5 | 1,200 tokens |
+| prefill 4096 | 1,177 / 1,093 | engine / wall |
+| prefill 16384 | 2,165 / 1,920 | engine / wall |
+
+### What it is
+
+- The sm_86 port comes from giocom/basalt-3060X2 (branch sm86-rtx3060, commit 6b354c3), validated there on 2x RTX 3060 + 125GB RAM.
+- This fork adds a native Windows MSVC build script, one-card configs, a Qwen4 GGUF converter, and measured numbers for a single card.
+- Engine 0.6.2, CUDA 13.0.48, MSVC 19.44, C++/CUDA, MIT license. No model weights are shipped.
+
+### Requirements
+
+- Windows 10/11 x64 with an NVIDIA driver that supports CUDA 13 (tested: 616.92).
+- CUDA 13 runtime DLLs cublas64_13.dll and cublasLt64_13.dll, plus the VC++ 2015-2022 x64 runtime.
+- 32GB of system RAM is the tested minimum for Qwen4-35B-A3B Q4 with this fork.
+
+### Known limits
+
+- 32K prefill can trip the engine RAM guard on 32GB; 16K is stable. Lower --ram-reserve-mib or use --mmap-experts.
+- No AVX-512 on Xeon E5 v3: the CPU expert pool runs on AVX2 and is slower than the 2x3060 reference.
+- MTP (speculative decoding) is not in the default pack yet; the drafter tensors and the conversion recipe are in docs.
+
+## Basalt 3060 12GB (zh-Hans)
+
+面向单张 NVIDIA RTX 3060 12GB（Ampere，sm_86）与 32GB 内存的开箱即用 MIT 分支。在 Windows 上以 44-52 tok/s 解码 Qwen4-35B-A3B Q4_K_M：39% 专家权重驻留显存，0% 从 SSD 读取。
+
+**实测结果**
+
+| test | tok/s | note |
+| --- | ---: | --- |
+| conv | 43.9 | 1,048 tokens |
+| struct | 51.9 | 7,230 tokens |
+| prose | 51.5 | 1,200 tokens |
+| prefill 4096 | 1,177 / 1,093 | engine / wall |
+| prefill 16384 | 2,165 / 1,920 | engine / wall |
+
+### 这是什么
+
+- sm_86 移植来自 giocom/basalt-3060X2（分支 sm86-rtx3060，提交 6b354c3），已在 2 张 3060 + 125GB 内存上验证。
+- 本分支新增 Windows 原生 MSVC 构建脚本、单卡配置、Qwen4 GGUF 转换器和单卡实测数据。
+- 引擎 0.6.2、CUDA 13.0.48、MSVC 19.44、C++/CUDA、MIT 许可；不含模型权重。
+
+### 环境要求
+
+- Windows 10/11 x64，支持 CUDA 13 的 NVIDIA 驱动（实测 616.92）。
+- CUDA 13 运行库 cublas64_13.dll 与 cublasLt64_13.dll，以及 VC++ 2015-2022 x64 运行库。
+- 32GB 内存是本分支运行 Qwen4-35B-A3B Q4 的实测最低配置。
+
+### 已知限制
+
+- 32GB 内存下 32K 预填充可能触发引擎内存保护；16K 稳定。可降低 --ram-reserve-mib 或启用 --mmap-experts。
+- Xeon E5 v3 无 AVX-512：CPU 专家池走 AVX2，比 2x3060 参考机慢。
+- MTP（投机解码）尚未进入默认包；草稿张量与转换步骤见 docs。
+
+## Basalt 3060 12GB (hi)
+
+एक NVIDIA RTX 3060 12GB (Ampere, sm_86) और 32GB RAM के लिए तैयार MIT फोर्क। Windows पर Qwen4-35B-A3B Q4_K_M को 44-52 tok/s पर चलाता है: 39% एक्सपर्ट VRAM में, 0% SSD से पढ़े जाते हैं।
+
+**मापे गए परिणाम**
+
+| test | tok/s | note |
+| --- | ---: | --- |
+| conv | 43.9 | 1,048 tokens |
+| struct | 51.9 | 7,230 tokens |
+| prose | 51.5 | 1,200 tokens |
+| prefill 4096 | 1,177 / 1,093 | engine / wall |
+| prefill 16384 | 2,165 / 1,920 | engine / wall |
+
+### यह क्या है
+
+- sm_86 पोर्ट giocom/basalt-3060X2 (ब्रांच sm86-rtx3060, कमिट 6b354c3) से है, जहाँ इसे 2x RTX 3060 + 125GB RAM पर जाँचा गया।
+- यह फोर्क Windows MSVC बिल्ड स्क्रिप्ट, सिंगल-कार्ड कॉन्फ़िग, Qwen4 GGUF कन्वर्टर और मापे गए आंकड़े जोड़ता है।
+- इंजन 0.6.2, CUDA 13.0.48, MSVC 19.44, C++/CUDA, MIT लाइसेंस। मॉडल वेट शामिल नहीं हैं।
+
+### आवश्यकताएँ
+
+- Windows 10/11 x64 और CUDA 13 समर्थन वाला NVIDIA ड्राइवर (परीक्षित: 616.92)।
+- CUDA 13 रनटाइम DLL cublas64_13.dll और cublasLt64_13.dll, साथ में VC++ 2015-2022 x64 रनटाइम।
+- इस फोर्क के साथ Qwen4-35B-A3B Q4 के लिए 32GB RAM परीक्षित न्यूनतम है।
+
+### ज्ञात सीमाएँ
+
+- 32GB पर 32K प्रीफिल इंजन के RAM गार्ड से टकरा सकता है; 16K स्थिर है। --ram-reserve-mib घटाएँ या --mmap-experts दें।
+- Xeon E5 v3 में AVX-512 नहीं है: CPU एक्सपर्ट पूल AVX2 पर चलता है और 2x3060 संदर्भ से धीमा है।
+- MTP (स्पेकुलेटिव डिकोडिंग) अभी डिफ़ॉल्ट पैक में नहीं है; ड्राफ्टर टेंसर और रेसिपी docs में हैं।
+
+## Basalt 3060 12GB (es)
+
+Un fork listo para usar, con licencia MIT, del motor Basalt para una NVIDIA RTX 3060 12GB (Ampere, sm_86) con 32GB de RAM. Ejecuta Qwen4-35B-A3B Q4_K_M a 44-52 tok/s en Windows: 39% de los expertos en VRAM y 0% leídos del SSD.
+
+**Resultados medidos**
+
+| test | tok/s | note |
+| --- | ---: | --- |
+| conv | 43.9 | 1,048 tokens |
+| struct | 51.9 | 7,230 tokens |
+| prose | 51.5 | 1,200 tokens |
+| prefill 4096 | 1,177 / 1,093 | engine / wall |
+| prefill 16384 | 2,165 / 1,920 | engine / wall |
+
+### Qué es
+
+- El port a sm_86 viene de giocom/basalt-3060X2 (rama sm86-rtx3060, commit 6b354c3), validado allí en 2x RTX 3060 + 125GB de RAM.
+- Este fork añade un script de compilación MSVC nativo para Windows, configuraciones de una tarjeta, un conversor GGUF de Qwen4 y cifras medidas.
+- Motor 0.6.2, CUDA 13.0.48, MSVC 19.44, C++/CUDA, licencia MIT. No incluye pesos del modelo.
+
+### Requisitos
+
+- Windows 10/11 x64 con un driver NVIDIA compatible con CUDA 13 (probado: 616.92).
+- DLL de runtime CUDA 13: cublas64_13.dll y cublasLt64_13.dll, más el runtime VC++ 2015-2022 x64.
+- 32GB de RAM es el mínimo probado para Qwen4-35B-A3B Q4 con este fork.
+
+### Límites conocidos
+
+- El prefill de 32K puede activar el guard de RAM con 32GB; 16K es estable. Baja --ram-reserve-mib o usa --mmap-experts.
+- El Xeon E5 v3 no tiene AVX-512: el pool de expertos en CPU usa AVX2 y es más lento que la referencia 2x3060.
+- MTP (decodificación especulativa) aún no está en el paquete por defecto; los tensores y la receta están en docs.
+
+## Basalt 3060 12GB (ar)
+
+نسخة جاهزة برخصة MIT من محرك Basalt لبطاقة NVIDIA RTX 3060 12GB واحدة (Ampere، sm_86) مع 32GB ذاكرة. تشغّل Qwen4-35B-A3B Q4_K_M بسرعة 44-52 tok/s على Windows: 39% من الخبراء في VRAM و0% تُقرأ من SSD.
+
+**نتائج مقيسة**
+
+| test | tok/s | note |
+| --- | ---: | --- |
+| conv | 43.9 | 1,048 tokens |
+| struct | 51.9 | 7,230 tokens |
+| prose | 51.5 | 1,200 tokens |
+| prefill 4096 | 1,177 / 1,093 | engine / wall |
+| prefill 16384 | 2,165 / 1,920 | engine / wall |
+
+### ما هذا
+
+- منفذ sm_86 مأخوذ من giocom/basalt-3060X2 (فرع sm86-rtx3060، التزام 6b354c3)، وقد جُرّب هناك على بطاقتين و125GB ذاكرة.
+- تضيف هذه النسخة سكربت بناء MSVC أصليًا لويندوز، وإعدادات لبطاقة واحدة، ومحوّل GGUF لـ Qwen4، وأرقامًا مقيسة.
+- المحرك 0.6.2، CUDA 13.0.48، MSVC 19.44، C++/CUDA، رخصة MIT. لا تُضمَّن أوزان النموذج.
+
+### المتطلبات
+
+- Windows 10/11 x64 وتعريف NVIDIA يدعم CUDA 13 (المُختبَر: 616.92).
+- مكتبتا CUDA 13: cublas64_13.dll وcublasLt64_13.dll، مع runtime ‏VC++ 2015-2022 x64.
+- ذاكرة 32GB هي الحد الأدنى المُختبَر لـ Qwen4-35B-A3B Q4 مع هذه النسخة.
+
+### حدود معروفة
+
+- قد يُطلق prefill بحجم 32K حماية الذاكرة على 32GB؛ أما 16K فمستقر. خفّض --ram-reserve-mib أو استخدم --mmap-experts.
+- لا يوجد AVX-512 في Xeon E5 v3: يعمل مجمّع الخبراء على AVX2 وهو أبطأ من مرجع 2x3060.
+- MTP (فك تشفير تخميني) ليس في الحزمة الافتراضية بعد؛ التنسورات وطريقة التحويل في docs.
+
+## Basalt 3060 12GB (pt)
+
+Um fork pronto para usar, com licença MIT, do motor Basalt para uma NVIDIA RTX 3060 12GB (Ampere, sm_86) com 32GB de RAM. Roda Qwen4-35B-A3B Q4_K_M a 44-52 tok/s no Windows: 39% dos especialistas na VRAM e 0% lidos do SSD.
+
+**Resultados medidos**
+
+| test | tok/s | note |
+| --- | ---: | --- |
+| conv | 43.9 | 1,048 tokens |
+| struct | 51.9 | 7,230 tokens |
+| prose | 51.5 | 1,200 tokens |
+| prefill 4096 | 1,177 / 1,093 | engine / wall |
+| prefill 16384 | 2,165 / 1,920 | engine / wall |
+
+### O que é
+
+- O port para sm_86 vem de giocom/basalt-3060X2 (branch sm86-rtx3060, commit 6b354c3), validado lá em 2x RTX 3060 + 125GB de RAM.
+- Este fork adiciona script de build MSVC nativo para Windows, configs de uma placa, conversor GGUF do Qwen4 e números medidos.
+- Motor 0.6.2, CUDA 13.0.48, MSVC 19.44, C++/CUDA, licença MIT. Não inclui pesos do modelo.
+
+### Requisitos
+
+- Windows 10/11 x64 com driver NVIDIA compatível com CUDA 13 (testado: 616.92).
+- DLLs de runtime CUDA 13: cublas64_13.dll e cublasLt64_13.dll, além do runtime VC++ 2015-2022 x64.
+- 32GB de RAM é o mínimo testado para Qwen4-35B-A3B Q4 com este fork.
+
+### Limites conhecidos
+
+- Prefill de 32K pode acionar a proteção de RAM com 32GB; 16K é estável. Reduza --ram-reserve-mib ou use --mmap-experts.
+- O Xeon E5 v3 não tem AVX-512: o pool de especialistas na CPU usa AVX2 e é mais lento que a referência 2x3060.
+- MTP (decodificação especulativa) ainda não está no pacote padrão; os tensores e a receita estão em docs.
+
+## Basalt 3060 12GB (ru)
+
+Готовый MIT-форк движка Basalt для одной NVIDIA RTX 3060 12GB (Ampere, sm_86) с 32 ГБ ОЗУ. Запускает Qwen4-35B-A3B Q4_K_M на 44-52 ток/с под Windows: 39% экспертов в VRAM, 0% читается с SSD.
+
+**Измеренные результаты**
+
+| test | tok/s | note |
+| --- | ---: | --- |
+| conv | 43.9 | 1,048 tokens |
+| struct | 51.9 | 7,230 tokens |
+| prose | 51.5 | 1,200 tokens |
+| prefill 4096 | 1,177 / 1,093 | engine / wall |
+| prefill 16384 | 2,165 / 1,920 | engine / wall |
+
+### Что это
+
+- Порт sm_86 взят из giocom/basalt-3060X2 (ветка sm86-rtx3060, коммит 6b354c3), где он проверен на 2x RTX 3060 и 125 ГБ ОЗУ.
+- Этот форк добавляет нативную сборку MSVC для Windows, конфиги на одну карту, конвертер GGUF Qwen4 и измеренные цифры.
+- Движок 0.6.2, CUDA 13.0.48, MSVC 19.44, C++/CUDA, лицензия MIT. Веса модели не входят.
+
+### Требования
+
+- Windows 10/11 x64 и драйвер NVIDIA с поддержкой CUDA 13 (проверено на 616.92).
+- DLL рантайма CUDA 13: cublas64_13.dll и cublasLt64_13.dll, плюс рантайм VC++ 2015-2022 x64.
+- 32 ГБ ОЗУ — проверенный минимум для Qwen4-35B-A3B Q4 в этом форке.
+
+### Известные ограничения
+
+- Префилл 32K может упереться в RAM-guard на 32 ГБ; 16K работает стабильно. Снизьте --ram-reserve-mib или включите --mmap-experts.
+- На Xeon E5 v3 нет AVX-512: пул экспертов на CPU считает на AVX2 и медленнее эталона на 2x3060.
+- MTP (спекулятивное декодирование) пока не входит в базовый пак; тензоры драфтера и рецепт есть в docs.
+
+## Basalt 3060 12GB (ja)
+
+NVIDIA RTX 3060 12GB（Ampere、sm_86）1枚と 32GB メモリ向けの、すぐ使える MIT フォークです。Windows 上で Qwen4-35B-A3B Q4_K_M を 44-52 tok/s でデコードし、専門家の 39% を VRAM に、0% を SSD から読みます。
+
+**実測結果**
+
+| test | tok/s | note |
+| --- | ---: | --- |
+| conv | 43.9 | 1,048 tokens |
+| struct | 51.9 | 7,230 tokens |
+| prose | 51.5 | 1,200 tokens |
+| prefill 4096 | 1,177 / 1,093 | engine / wall |
+| prefill 16384 | 2,165 / 1,920 | engine / wall |
+
+### 概要
+
+- sm_86 対応は giocom/basalt-3060X2（ブランチ sm86-rtx3060、コミット 6b354c3）由来で、2x RTX 3060 + 125GB メモリで検証済みです。
+- このフォークは Windows ネイティブの MSVC ビルド、1枚用設定、Qwen4 GGUF 変換、実測値を追加します。
+- エンジン 0.6.2、CUDA 13.0.48、MSVC 19.44、C++/CUDA、MIT ライセンス。モデル重みは含みません。
+
+### 要件
+
+- Windows 10/11 x64 と CUDA 13 対応の NVIDIA ドライバ（検証: 616.92）。
+- CUDA 13 ランタイム DLL（cublas64_13.dll、cublasLt64_13.dll）と VC++ 2015-2022 x64 ランタイム。
+- 32GB メモリが、このフォークで Qwen4-35B-A3B Q4 を動かす検証済みの最小構成です。
+
+### 既知の制限
+
+- 32GB 環境では 32K プリフィルが RAM ガードに掛かることがあります。16K は安定。--ram-reserve-mib を下げるか --mmap-experts を使います。
+- Xeon E5 v3 は AVX-512 非対応のため、CPU の専門家プールは AVX2 で動作し 2x3060 の参考値より遅くなります。
+- MTP（投機的デコード）は既定パックに未収録です。ドラフタのテンソルと手順は docs にあります。
+
+## Basalt 3060 12GB (fr)
+
+Un fork prêt à l'emploi, sous licence MIT, du moteur Basalt pour une NVIDIA RTX 3060 12GB (Ampere, sm_86) avec 32GB de RAM. Il fait tourner Qwen4-35B-A3B Q4_K_M à 44-52 tok/s sous Windows : 39% des experts en VRAM, 0% lus depuis le SSD.
+
+**Résultats mesurés**
+
+| test | tok/s | note |
+| --- | ---: | --- |
+| conv | 43.9 | 1,048 tokens |
+| struct | 51.9 | 7,230 tokens |
+| prose | 51.5 | 1,200 tokens |
+| prefill 4096 | 1,177 / 1,093 | engine / wall |
+| prefill 16384 | 2,165 / 1,920 | engine / wall |
+
+### Présentation
+
+- Le port sm_86 vient de giocom/basalt-3060X2 (branche sm86-rtx3060, commit 6b354c3), validé là-bas sur 2x RTX 3060 + 125GB de RAM.
+- Ce fork ajoute un script de build MSVC natif Windows, des configs mono-carte, un convertisseur GGUF Qwen4 et des chiffres mesurés.
+- Moteur 0.6.2, CUDA 13.0.48, MSVC 19.44, C++/CUDA, licence MIT. Aucun poids de modèle n'est inclus.
+
+### Prérequis
+
+- Windows 10/11 x64 avec un pilote NVIDIA compatible CUDA 13 (testé : 616.92).
+- DLL runtime CUDA 13 : cublas64_13.dll et cublasLt64_13.dll, plus le runtime VC++ 2015-2022 x64.
+- 32GB de RAM est le minimum testé pour Qwen4-35B-A3B Q4 avec ce fork.
+
+### Limites connues
+
+- Un prefill de 32K peut déclencher la protection RAM avec 32GB ; 16K est stable. Réduisez --ram-reserve-mib ou utilisez --mmap-experts.
+- Pas d'AVX-512 sur Xeon E5 v3 : le pool d'experts CPU tourne en AVX2 et est plus lent que la référence 2x3060.
+- MTP (décodage spéculatif) n'est pas encore dans le pack par défaut ; tenseurs et recette sont dans docs.
+
+## Basalt 3060 12GB (de)
+
+Ein sofort nutzbarer MIT-Fork der Basalt-Inferenz-Engine für eine NVIDIA RTX 3060 12GB (Ampere, sm_86) mit 32GB RAM. Er betreibt Qwen4-35B-A3B Q4_K_M unter Windows mit 44-52 tok/s: 39% der Experten in VRAM, 0% vom SSD gelesen.
+
+**Gemessene Ergebnisse**
+
+| test | tok/s | note |
+| --- | ---: | --- |
+| conv | 43.9 | 1,048 tokens |
+| struct | 51.9 | 7,230 tokens |
+| prose | 51.5 | 1,200 tokens |
+| prefill 4096 | 1,177 / 1,093 | engine / wall |
+| prefill 16384 | 2,165 / 1,920 | engine / wall |
+
+### Was das ist
+
+- Der sm_86-Port stammt aus giocom/basalt-3060X2 (Branch sm86-rtx3060, Commit 6b354c3) und wurde dort auf 2x RTX 3060 + 125GB RAM geprüft.
+- Dieser Fork ergänzt ein natives Windows-MSVC-Buildskript, Ein-Karten-Configs, einen Qwen4-GGUF-Konverter und Messwerte.
+- Engine 0.6.2, CUDA 13.0.48, MSVC 19.44, C++/CUDA, MIT-Lizenz. Es werden keine Modellgewichte ausgeliefert.
+
+### Voraussetzungen
+
+- Windows 10/11 x64 mit einem NVIDIA-Treiber für CUDA 13 (getestet: 616.92).
+- CUDA-13-Runtime-DLLs cublas64_13.dll und cublasLt64_13.dll sowie die VC++-2015-2022-x64-Runtime.
+- 32GB RAM sind das getestete Minimum für Qwen4-35B-A3B Q4 mit diesem Fork.
+
+### Bekannte Grenzen
+
+- 32K-Prefill kann bei 32GB den RAM-Guard auslösen; 16K ist stabil. --ram-reserve-mib senken oder --mmap-experts nutzen.
+- Kein AVX-512 auf Xeon E5 v3: Der CPU-Expertenpool läuft mit AVX2 und ist langsamer als die 2x3060-Referenz.
+- MTP (spekulative Dekodierung) ist noch nicht im Standardpaket; Tensoren und Rezept stehen in docs.
+
+## Basalt 3060 12GB (id)
+
+Fork MIT siap pakai dari mesin inferensi Basalt untuk satu NVIDIA RTX 3060 12GB (Ampere, sm_86) dengan 32GB RAM. Menjalankan Qwen4-35B-A3B Q4_K_M pada 44-52 tok/s di Windows: 39% pakar di VRAM dan 0% dibaca dari SSD.
+
+**Hasil terukur**
+
+| test | tok/s | note |
+| --- | ---: | --- |
+| conv | 43.9 | 1,048 tokens |
+| struct | 51.9 | 7,230 tokens |
+| prose | 51.5 | 1,200 tokens |
+| prefill 4096 | 1,177 / 1,093 | engine / wall |
+| prefill 16384 | 2,165 / 1,920 | engine / wall |
+
+### Apa ini
+
+- Port sm_86 berasal dari giocom/basalt-3060X2 (branch sm86-rtx3060, commit 6b354c3), diuji di sana pada 2x RTX 3060 + 125GB RAM.
+- Fork ini menambahkan skrip build MSVC native Windows, konfigurasi satu kartu, konverter GGUF Qwen4, dan angka terukur.
+- Mesin 0.6.2, CUDA 13.0.48, MSVC 19.44, C++/CUDA, lisensi MIT. Bobot model tidak disertakan.
+
+### Kebutuhan
+
+- Windows 10/11 x64 dengan driver NVIDIA yang mendukung CUDA 13 (diuji: 616.92).
+- DLL runtime CUDA 13: cublas64_13.dll dan cublasLt64_13.dll, plus runtime VC++ 2015-2022 x64.
+- 32GB RAM adalah minimum teruji untuk Qwen4-35B-A3B Q4 dengan fork ini.
+
+### Batasan yang diketahui
+
+- Prefill 32K dapat memicu pengaman RAM pada 32GB; 16K stabil. Turunkan --ram-reserve-mib atau pakai --mmap-experts.
+- Xeon E5 v3 tidak punya AVX-512: kumpulan pakar CPU berjalan di AVX2 dan lebih lambat dari referensi 2x3060.
+- MTP (decoding spekulatif) belum ada di paket bawaan; tensor drafter dan resepnya ada di docs.
+
+## Basalt 3060 12GB (bn)
+
+একটি NVIDIA RTX 3060 12GB (Ampere, sm_86) ও 32GB RAM-এর জন্য প্রস্তুত MIT ফর্ক। Windows-এ Qwen4-35B-A3B Q4_K_M চালায় 44-52 tok/s-এ: 39% এক্সপার্ট VRAM-এ, 0% SSD থেকে পড়া হয়।
+
+**মাপা ফলাফল**
+
+| test | tok/s | note |
+| --- | ---: | --- |
+| conv | 43.9 | 1,048 tokens |
+| struct | 51.9 | 7,230 tokens |
+| prose | 51.5 | 1,200 tokens |
+| prefill 4096 | 1,177 / 1,093 | engine / wall |
+| prefill 16384 | 2,165 / 1,920 | engine / wall |
+
+### এটি কী
+
+- sm_86 পোর্টটি giocom/basalt-3060X2 (ব্রাঞ্চ sm86-rtx3060, কমিট 6b354c3) থেকে, যা 2x RTX 3060 + 125GB RAM-এ যাচাই করা হয়েছে।
+- এই ফর্ক Windows MSVC বিল্ড স্ক্রিপ্ট, এক-কার্ড কনফিগ, Qwen4 GGUF কনভার্টার ও মাপা সংখ্যা যোগ করে।
+- ইঞ্জিন 0.6.2, CUDA 13.0.48, MSVC 19.44, C++/CUDA, MIT লাইসেন্স। মডেল ওয়েট অন্তর্ভুক্ত নয়।
+
+### প্রয়োজনীয়তা
+
+- Windows 10/11 x64 এবং CUDA 13 সমর্থিত NVIDIA ড্রাইভার (পরীক্ষিত: 616.92)।
+- CUDA 13 রানটাইম DLL: cublas64_13.dll ও cublasLt64_13.dll, সঙ্গে VC++ 2015-2022 x64 রানটাইম।
+- এই ফর্কে Qwen4-35B-A3B Q4-এর জন্য 32GB RAM পরীক্ষিত ন্যূনতম।
+
+### জানা সীমাবদ্ধতা
+
+- 32GB-এ 32K প্রিফিল ইঞ্জিনের RAM গার্ডে আটকাতে পারে; 16K স্থিতিশীল। --ram-reserve-mib কমান বা --mmap-experts ব্যবহার করুন।
+- Xeon E5 v3-এ AVX-512 নেই: CPU এক্সপার্ট পুল AVX2-তে চলে এবং 2x3060 রেফারেন্সের চেয়ে ধীর।
+- MTP (স্পেকুলেটিভ ডিকোডিং) এখনও ডিফল্ট প্যাকে নেই; ড্রাফটার টেনসর ও রেসিপি docs-এ আছে।
+
+## Basalt 3060 12GB (ur)
+
+ایک NVIDIA RTX 3060 12GB (Ampere، sm_86) اور 32GB RAM کے لیے تیار MIT فورک۔ Windows پر Qwen4-35B-A3B Q4_K_M کو 44-52 tok/s پر چلاتا ہے: 39% ماہر VRAM میں، 0% SSD سے پڑھے جاتے ہیں۔
+
+**ماپے گئے نتائج**
+
+| test | tok/s | note |
+| --- | ---: | --- |
+| conv | 43.9 | 1,048 tokens |
+| struct | 51.9 | 7,230 tokens |
+| prose | 51.5 | 1,200 tokens |
+| prefill 4096 | 1,177 / 1,093 | engine / wall |
+| prefill 16384 | 2,165 / 1,920 | engine / wall |
+
+### یہ کیا ہے
+
+- sm_86 پورٹ giocom/basalt-3060X2 (برانچ sm86-rtx3060، کمٹ 6b354c3) سے ہے، جہاں اسے 2x RTX 3060 + 125GB RAM پر جانچا گیا۔
+- یہ فورک Windows MSVC بلڈ اسکرپٹ، سنگل کارڈ کنفگ، Qwen4 GGUF کنورٹر اور ماپے گئے اعداد شامل کرتا ہے۔
+- انجن 0.6.2، CUDA 13.0.48، MSVC 19.44، C++/CUDA، MIT لائسنس۔ ماڈل ویٹ شامل نہیں۔
+
+### تقاضے
+
+- Windows 10/11 x64 اور CUDA 13 کی حمایت کرنے والا NVIDIA ڈرائیور (جانچا گیا: 616.92)۔
+- CUDA 13 رن ٹائم DLL: cublas64_13.dll اور cublasLt64_13.dll، نیز VC++ 2015-2022 x64 رن ٹائم۔
+- اس فورک کے ساتھ Qwen4-35B-A3B Q4 کے لیے 32GB RAM جانچا گیا کم از کم ہے۔
+
+### معلوم حدود
+
+- 32GB پر 32K پریفِل انجن کے RAM گارڈ سے ٹکرا سکتا ہے؛ 16K مستحکم ہے۔ --ram-reserve-mib کم کریں یا --mmap-experts دیں۔
+- Xeon E5 v3 میں AVX-512 نہیں: CPU ماہر پول AVX2 پر چلتا ہے اور 2x3060 حوالے سے سست ہے۔
+- MTP (تخمینی ڈیکوڈنگ) ابھی ڈیفالٹ پیک میں نہیں؛ ڈرافٹر ٹینسر اور ترکیب docs میں ہیں۔
+
+## Basalt 3060 12GB (ko)
+
+NVIDIA RTX 3060 12GB(Ampere, sm_86) 한 장과 32GB RAM을 위한 바로 쓰는 MIT 포크입니다. Windows에서 Qwen4-35B-A3B Q4_K_M을 44-52 tok/s로 실행하며, 전문가의 39%는 VRAM에, 0%는 SSD에서 읽습니다.
+
+**측정 결과**
+
+| test | tok/s | note |
+| --- | ---: | --- |
+| conv | 43.9 | 1,048 tokens |
+| struct | 51.9 | 7,230 tokens |
+| prose | 51.5 | 1,200 tokens |
+| prefill 4096 | 1,177 / 1,093 | engine / wall |
+| prefill 16384 | 2,165 / 1,920 | engine / wall |
+
+### 무엇인가
+
+- sm_86 포팅은 giocom/basalt-3060X2(브랜치 sm86-rtx3060, 커밋 6b354c3)에서 왔고, 2x RTX 3060 + 125GB RAM에서 검증되었습니다.
+- 이 포크는 Windows 네이티브 MSVC 빌드 스크립트, 단일 카드 설정, Qwen4 GGUF 변환기, 측정값을 추가합니다.
+- 엔진 0.6.2, CUDA 13.0.48, MSVC 19.44, C++/CUDA, MIT 라이선스. 모델 가중치는 포함되지 않습니다.
+
+### 요구 사항
+
+- Windows 10/11 x64와 CUDA 13을 지원하는 NVIDIA 드라이버(검증: 616.92).
+- CUDA 13 런타임 DLL cublas64_13.dll, cublasLt64_13.dll 및 VC++ 2015-2022 x64 런타임.
+- 이 포크로 Qwen4-35B-A3B Q4를 돌리는 검증된 최소 메모리는 32GB입니다.
+
+### 알려진 한계
+
+- 32GB에서는 32K 프리필이 RAM 가드에 걸릴 수 있습니다. 16K는 안정적입니다. --ram-reserve-mib를 낮추거나 --mmap-experts를 쓰세요.
+- Xeon E5 v3에는 AVX-512가 없어 CPU 전문가 풀이 AVX2로 돌며 2x3060 기준보다 느립니다.
+- MTP(추측 디코딩)는 아직 기본 팩에 없습니다. 드래프터 텐서와 방법은 docs에 있습니다.
+
+## Basalt 3060 12GB (tr)
+
+Tek NVIDIA RTX 3060 12GB (Ampere, sm_86) ve 32GB RAM için kullanıma hazır MIT çatalı. Windows'ta Qwen4-35B-A3B Q4_K_M'yi 44-52 tok/s ile çalıştırır: uzmanların %39'u VRAM'de, %0'ı SSD'den okunur.
+
+**Ölçülen sonuçlar**
+
+| test | tok/s | note |
+| --- | ---: | --- |
+| conv | 43.9 | 1,048 tokens |
+| struct | 51.9 | 7,230 tokens |
+| prose | 51.5 | 1,200 tokens |
+| prefill 4096 | 1,177 / 1,093 | engine / wall |
+| prefill 16384 | 2,165 / 1,920 | engine / wall |
+
+### Nedir
+
+- sm_86 portu giocom/basalt-3060X2 (sm86-rtx3060 dalı, 6b354c3 commit'i) kaynaklıdır ve orada 2x RTX 3060 + 125GB RAM ile doğrulanmıştır.
+- Bu çatal Windows MSVC derleme betiği, tek kart yapılandırmaları, Qwen4 GGUF dönüştürücüsü ve ölçülen değerleri ekler.
+- Motor 0.6.2, CUDA 13.0.48, MSVC 19.44, C++/CUDA, MIT lisansı. Model ağırlıkları paket içinde değildir.
+
+### Gereksinimler
+
+- Windows 10/11 x64 ve CUDA 13 destekli NVIDIA sürücüsü (test: 616.92).
+- CUDA 13 çalışma zamanı DLL'leri cublas64_13.dll ve cublasLt64_13.dll, ayrıca VC++ 2015-2022 x64 çalışma zamanı.
+- Bu çatalla Qwen4-35B-A3B Q4 için test edilen en düşük RAM 32GB'dır.
+
+### Bilinen sınırlar
+
+- 32GB'da 32K prefill motorun RAM korumasına takılabilir; 16K kararlı. --ram-reserve-mib değerini düşürün veya --mmap-experts kullanın.
+- Xeon E5 v3'te AVX-512 yok: CPU uzman havuzu AVX2 ile çalışır ve 2x3060 referansından yavaştır.
+- MTP (spekülatif kod çözme) henüz varsayılan pakette değil; drafter tensörleri ve tarif docs içinde.
+
+## Basalt 3060 12GB (vi)
+
+Bản fork MIT sẵn dùng của engine Basalt cho một NVIDIA RTX 3060 12GB (Ampere, sm_86) với 32GB RAM. Chạy Qwen4-35B-A3B Q4_K_M ở 44-52 tok/s trên Windows: 39% chuyên gia trong VRAM, 0% đọc từ SSD.
+
+**Kết quả đo**
+
+| test | tok/s | note |
+| --- | ---: | --- |
+| conv | 43.9 | 1,048 tokens |
+| struct | 51.9 | 7,230 tokens |
+| prose | 51.5 | 1,200 tokens |
+| prefill 4096 | 1,177 / 1,093 | engine / wall |
+| prefill 16384 | 2,165 / 1,920 | engine / wall |
+
+### Đây là gì
+
+- Bản port sm_86 đến từ giocom/basalt-3060X2 (nhánh sm86-rtx3060, commit 6b354c3), đã kiểm chứng trên 2x RTX 3060 + 125GB RAM.
+- Fork này bổ sung script build MSVC gốc Windows, cấu hình một card, bộ chuyển GGUF Qwen4 và số đo thực tế.
+- Engine 0.6.2, CUDA 13.0.48, MSVC 19.44, C++/CUDA, giấy phép MIT. Không kèm trọng số mô hình.
+
+### Yêu cầu
+
+- Windows 10/11 x64 với driver NVIDIA hỗ trợ CUDA 13 (đã thử: 616.92).
+- DLL runtime CUDA 13: cublas64_13.dll và cublasLt64_13.dll, cùng runtime VC++ 2015-2022 x64.
+- 32GB RAM là mức tối thiểu đã thử cho Qwen4-35B-A3B Q4 với fork này.
+
+### Giới hạn đã biết
+
+- Prefill 32K có thể chạm chốt RAM trên 32GB; 16K ổn định. Giảm --ram-reserve-mib hoặc dùng --mmap-experts.
+- Xeon E5 v3 không có AVX-512: pool chuyên gia CPU chạy AVX2 và chậm hơn mốc 2x3060.
+- MTP (giải mã suy đoán) chưa có trong gói mặc định; tensor drafter và công thức nằm trong docs.

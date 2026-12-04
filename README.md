@@ -1,59 +1,78 @@
-# Basalt 3060 12GB — an sm_86 community fork
+# Basalt 3060 12GB — Qwen4-35B-A3B on one RTX 3060 at 44–52 tok/s
 
-A turnkey fork of [Basalt](https://github.com/jesdga95/basalt) for **one NVIDIA RTX 3060
-12 GB** (Ampere, `sm_86`) with **32 GB of system RAM**, on Windows or Linux.
+**Short answer:** this is a turnkey, MIT-licensed fork of the [Basalt](https://github.com/jesdga95/basalt)
+inference engine for **one NVIDIA RTX 3060 12 GB** (Ampere, `sm_86`) with **32 GB of RAM** on Windows.
+It runs **Qwen4-35B-A3B Q4_K_M** at **43.9 tok/s** (conversation), **51.9 tok/s** (structured) and
+**51.5 tok/s** (prose) decode, with **39% of the experts in VRAM, 61% in page-locked RAM and 0% read
+from the SSD**.
 
-The `sm_86` port itself comes from [`giocom/basalt-3060X2`](https://github.com/giocom/basalt-3060X2)
-(branch `sm86-rtx3060`, commit `6b354c3`). That fork was validated on **2× RTX 3060 + 125 GB RAM**
-under Linux/Docker. This fork adds what a *single* 12 GB card with 32 GB of RAM needs:
+- **Engine:** Basalt 0.6.2, self-built with MSVC 19.44 and CUDA 13.0.48 for `sm_86`.
+- **Model:** `Qwen4-35B-A3B` `UD-Q4_K_M` → `.basalt`, 33.37 GiB, 12 sections.
+- **Lineage:** `jesdga95/basalt` → [`giocom/basalt-3060X2`](https://github.com/giocom/basalt-3060X2)
+  (branch `sm86-rtx3060`, commit `6b354c3`) → this fork.
+- **License:** MIT (engine), Qwen community license (weights, not distributed).
+- **Site:** <https://ildargiv.github.io/basalt-3060-12gb/> · **AI agents:** [`llms.txt`](llms.txt)
+- **Last updated:** 2026-12-04 · **Measurements:** engine timings, `--spec 0`, `kv int8`, n=1.
 
-- a Windows-native MSVC build script (the original recipe is a Linux Dockerfile);
-- configs for one card (`gpu: "0"`, `max-context` 32K, `kv int8`);
-- a conversion script for `Qwen4-35B-A3B` GGUF → `.basalt`;
-- measured numbers and the caveats that come with 32 GB of RAM.
+> **Not the official build.** The `sm_86` port is `giocom`'s work; this fork adds a native Windows
+> build, one-card configs, a Qwen4 converter, and measured numbers for a single card. Self-built
+> binaries and packs are slower than official `.basalt` releases, and the converter says so.
+
+---
 
 ## Measured results
 
-Hardware: RTX 3060 12 GB (`sm_86`, 170 W), Xeon E5-2673 v3 (12C/24T, AVX2, **no AVX-512**),
-32 GB DDR4, Windows 10, driver 616.92, CUDA 13.0.48, MSVC 19.44.
+Hardware: RTX 3060 12 GB (`sm_86`, 170 W limit), Intel Xeon E5-2673 v3 (12C/24T, AVX2, **no
+AVX-512**), 32 GB DDR4, Windows 10 19045, driver 616.92, CUDA 13.4. Command:
 
-Model: `unsloth/Qwen4-35B-A3B-GGUF` `UD-Q4_K_M` → `.basalt` 33.37 GiB, `kv int8`, `--spec 0`.
+```bat
+bin\basalt-bench.exe --model models\Qwen4-35B-A3B-UD-Q4_K_M.basalt --gpu 0 ^
+  -t conv,struct,prose -p 16384 --spec 0 --kv int8 --ram-reserve-mib 512 -o md
+```
 
-| Test | tok/s |
-| --- | ---: |
-| decode conv (1200 tokens) | **43.8–43.9** |
-| decode struct (8192 tokens) | **50.5–51.9** |
-| decode prose (1200 tokens) | **51.5** |
-| prefill 4096 (engine / wall) | **1177 / 1093** |
-| prefill 16384 (engine / wall) | **2165 / 1920** |
+| Test | tok/s | Note |
+| --- | ---: | --- |
+| decode `conv` | **43.9** | 1,048 generated, idle host |
+| decode `struct` | **51.9** | 7,230 generated |
+| decode `prose` | **51.5** | 1,200 generated |
+| prefill 4,096 | **1,177** engine / 1,093 wall | 4,191 prompt tokens, 0 reused |
+| prefill 16,384 | **2,165** engine / 1,920 wall | 16,676 prompt tokens |
 
-The fork's reference machine (2× 3060, 125 GB RAM) reports 59.3 tok/s without MTP and
-73.1 tok/s with MTP. One card with half the RAM lands at 44–52 tok/s, which is the point:
-the model still fits, mostly in VRAM + RAM, with **0% of experts read from the SSD during decode**.
+Expert placement during decode:
 
-> **Use `--spec 0` for a baseline.** With `--spec 8` and no drafter in the pack the engine runs
-> an empty verify window and drops to ~11.8 tok/s. Plain decode is ~44 tok/s.
+```
+experts live in VRAM 7.4 GiB (39%), peer GPU 0.0 GiB (0%),
+RAM 11.4 GiB (61%), file (SSD) 0.0 GiB (0%); 18.8 GiB in all
+```
 
-## Memory placement
+Raw data: [`BENCHMARKS.md`](BENCHMARKS.md) and the
+[flight log](https://github.com/ildargiv/rtx3060-strata-tuning).
 
-With the Q4_K_M pack the engine places the experts as follows:
+**Honest calibration.** These are n=1 observations per fixture, not n=4 conclusions. One run was
+taken while a 1.6 GB download was active and is tagged `under-traffic` in the flight log. The
+reference fork's machine (2× RTX 3060, 125 GB RAM, AVX-512) reports 59.3 tok/s without MTP; this is
+a different host, engine and model, so the two are not one series.
 
-- VRAM: 7.4 GiB (39%)
-- RAM: 11.4 GiB (61%, page-locked)
-- file (SSD): 0.0 GiB (0%)
+## Requirements
+
+- Windows 10/11 x64 (Linux works with the original fork's CMake commands).
+- NVIDIA driver with CUDA 13 support (tested: 616.92).
+- **CUDA 13 runtime DLLs** `cublas64_13.dll` and `cublasLt64_13.dll`, plus the VC++ 2015–2022 x64
+  runtime. Install the CUDA 13 Toolkit or place both DLLs next to the exe.
+- **32 GB RAM** is the tested minimum for Qwen4-35B-A3B Q4 with this fork.
 
 ## Quick start (Windows)
 
 ```powershell
-# 1. Build (from an x64 VS 2022 / BuildTools prompt, or let the script find vcvars)
+# 1. Build (finds vcvars64/CMake/Ninja itself)
 powershell -ExecutionPolicy Bypass -File scripts\build-windows.ps1
 
-# 2. Convert the GGUF (needs Python 3.10+ and pip install -r requirements.txt)
+# 2. Convert a Qwen4 GGUF (creates .venv and installs requirements)
 powershell -ExecutionPolicy Bypass -File scripts\convert-qwen4.ps1 `
   -Gguf "C:\path\Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf" `
   -Out  "C:\Basalt\models\Qwen4-35B-A3B-UD-Q4_K_M.basalt"
 
-# 3. Serve
+# 3. Serve the OpenAI/Anthropic-compatible API on 127.0.0.1:8080
 bin\basalt.exe serve --config configs\one-3060-32gb.json
 
 # 4. Benchmark
@@ -61,36 +80,79 @@ powershell -ExecutionPolicy Bypass -File scripts\bench.ps1 `
   -Model "C:\Basalt\models\Qwen4-35B-A3B-UD-Q4_K_M.basalt"
 ```
 
-Linux is the same build as the original fork:
+Prebuilt binaries: [release v0.6.2-sm86-win64](https://github.com/ildargiv/basalt-3060-12gb/releases/tag/v0.6.2-sm86-win64).
 
-```sh
-cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_CUDA_ARCHITECTURES=86 -DBASALT_MODELS=qwen4exp
-cmake --build build -j
-```
+## Known limits
 
-## Caveats on 32 GB of RAM
+- **32K prefill can trip the engine RAM guard on 32 GB.** 16K is stable. Lower `--ram-reserve-mib`
+  (512 or 256) or use `--mmap-experts`; expect the OS to page.
+- **No AVX-512 on Xeon E5 v3.** The CPU expert pool runs on AVX2 and is the main reason this is
+  slower than the 2×3060 reference with a Cascade Lake.
+- **`--spec 8` without a drafter costs ~3.7×**: 11.77 tok/s instead of ~44. Use `--spec 0` for a
+  baseline, and `--spec 4/8` only with an MTP pack.
+- **MTP (speculative decoding)** is not in the default pack yet: 31 `mtp.*` tensors (1.6 GB) are
+  fetched with `tools/convert/mtp_fetch.py` and the pack is re-converted with `--mtp-source`.
 
-- 16K prefill works. **32K prefill can hit the engine's RAM guard** (`free < ram-reserve-mib`);
-  lower it with `--ram-reserve-mib 512`, or use `--mmap-experts` to make the expert copy evictable.
-- No AVX-512 on this Xeon: the CPU expert pool runs on AVX2 and is the main reason this is
-  slower than the 2×3060 reference (which used a Cascade Lake with AVX-512).
-- A self-converted pack is slower than an official `.basalt`; the converter says so itself.
-- MTP (speculative decoding) needs the `mtp.*` tensors from `Qwen/Qwen4-35B-A3B`
-  (`tools/convert/mtp_fetch.py`, 31 tensors, ~1.6 GB) and a re-convert with `--mtp-source`.
+## What this fork adds
+
+| File | Purpose |
+| --- | --- |
+| `scripts/build-windows.ps1` | Native MSVC build for `sm_86` + `qwen4exp`. |
+| `scripts/convert-qwen4.ps1` | Venv + GGUF → `.basalt`, with optional `--mtp-source`. |
+| `scripts/bench.ps1` | `basalt-bench` with settings that are correct on 32 GB. |
+| `configs/one-3060-32gb.json` | One GPU, 32K context, int8 KV, `spec 0`. |
+| `configs/one-3060-32gb-mtp.json` | Same, for the MTP pack, `spec 4`. |
+| `docs/3060-12gb-windows.md` | Full build, convert, run and troubleshooting guide. |
+| `BENCHMARKS.md` | Numbers, command and caveats. |
+| `FORK-NOTES.md` | Exact lineage and every change against `giocom`'s branch. |
+| `site/` + `translations/` | SEO/GEO site and 15 translated landing pages. |
+
+## FAQ
+
+**Does a 35B model fit on 12 GB?** Not in VRAM alone. This fork keeps 39% of the experts in VRAM and
+61% in page-locked RAM, and reads nothing from the SSD during decode.
+
+**Why 44–52 tok/s and not 59.3?** Half the cards, a quarter of the RAM and no AVX-512 versus the
+reference machine. The decode is RAM/CPU-bound, not VRAM-bound.
+
+**Is MTP measured?** Not yet. The drafter tensors and the conversion recipe are in the repo; the
+measurement will be published as a separate, dated entry in the flight log.
+
+## Translations
+
+English is canonical. Landing pages in the languages with 80M+ speakers:
+[简体中文](translations/zh-Hans/README.md) ·
+[हिन्दी](translations/hi/README.md) ·
+[Español](translations/es/README.md) ·
+[العربية](translations/ar/README.md) ·
+[Português](translations/pt/README.md) ·
+[Русский](translations/ru/README.md) ·
+[日本語](translations/ja/README.md) ·
+[Français](translations/fr/README.md) ·
+[Deutsch](translations/de/README.md) ·
+[Bahasa Indonesia](translations/id/README.md) ·
+[বাংলা](translations/bn/README.md) ·
+[اردو](translations/ur/README.md) ·
+[한국어](translations/ko/README.md) ·
+[Türkçe](translations/tr/README.md) ·
+[Tiếng Việt](translations/vi/README.md)
 
 ## Lineage and license
 
-- Upstream engine: [`jesdga95/basalt`](https://github.com/jesdga95/basalt) — MIT.
-- `sm_86` port: [`giocom/basalt-3060X2`](https://github.com/giocom/basalt-3060X2),
-  branch `sm86-rtx3060` — MIT.
-- This fork: MIT, same copyright notices, see `LICENSE` and `THIRD_PARTY_LICENSES`.
-- Qwen4 weights are under the Qwen community license; this repo ships **no weights**.
+- Upstream engine: [`jesdga95/basalt`](https://github.com/jesdga95/basalt) — MIT, Blackwell `sm_120`.
+- `sm_86` port: [`giocom/basalt-3060X2`](https://github.com/giocom/basalt-3060X2), branch
+  `sm86-rtx3060` — MIT.
+- This fork: MIT, same copyright notices (`LICENSE`, `THIRD_PARTY_LICENSES`).
+- Qwen4 weights are **not** included; they follow the Qwen community license.
 
-## What is in this repo
+## Cite as
 
-- `configs/` — one-card configs (with and without MTP).
-- `scripts/` — Windows build, GGUF conversion, benchmark.
-- `docs/3060-12gb-windows.md` — the long version.
-- `BENCHMARKS.md` — the numbers and how they were taken.
-- `FORK-NOTES.md` — exact lineage and what changed.
+```bibtex
+@misc{gaisin2026basalt3060,
+  title  = {Basalt 3060 12GB: Qwen4-35B-A3B on one RTX 3060 12GB},
+  author = {Gaisin, Ildar},
+  year   = {2026},
+  url    = {https://github.com/ildargiv/basalt-3060-12gb},
+  note   = {MIT-licensed Basalt fork; engine timings from basalt-bench}
+}
+```
