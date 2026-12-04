@@ -58,7 +58,7 @@ LANG = {
     lim_h="Known limits", lim=[
         "32K prefill can trip the engine RAM guard on 32GB; 16K is stable. Lower --ram-reserve-mib or use --mmap-experts.",
         "No AVX-512 on Xeon E5 v3: the CPU expert pool runs on AVX2 and is slower than the 2x3060 reference.",
-        "MTP (speculative decoding) is not in the default pack yet; the drafter tensors and the conversion recipe are in docs.",
+        "The base pack ships without the MTP drafter; the ready-made MTP pack is on Hugging Face, and the conversion recipe is in docs.",
     ],
     links_h="Links", canon="English is the canonical version of this page.",
     faq_h="FAQ", faq=[
@@ -89,7 +89,7 @@ LANG = {
     lim_h="已知限制", lim=[
         "32GB 内存下 32K 预填充可能触发引擎内存保护；16K 稳定。可降低 --ram-reserve-mib 或启用 --mmap-experts。",
         "Xeon E5 v3 无 AVX-512：CPU 专家池走 AVX2，比 2x3060 参考机慢。",
-        "MTP（投机解码）尚未进入默认包；草稿张量与转换步骤见 docs。",
+        "基础包不含 MTP 草稿器；现成的 MTP 包在 Hugging Face 上，转换步骤见 docs。",
     ],
     links_h="链接", canon="本页以英文版为准。",
 ),
@@ -104,7 +104,7 @@ LANG = {
         "यह फोर्क Windows MSVC बिल्ड स्क्रिप्ट, सिंगल-कार्ड कॉन्फ़िग, Qwen4 GGUF कन्वर्टर और मापे गए आंकड़े जोड़ता है।",
         "इंजन 0.6.2, CUDA 13.0.48, MSVC 19.44, C++/CUDA, MIT लाइसेंस। मॉडल वेट शामिल नहीं हैं।",
     ],
-    perf_h="मापे गए परिणाम", perf_caption="basalt-bench इंजन टाइमिंग, --spec 0, kv int8, प्रति टेस्ट n=1।",
+    perf_h="मापे गए परिणाम", perf_caption="basalt-bench इंजन टाइमिंग, --spec 0 / --spec 2 (MTP), kv int8, प्रति टेस्ट n=1।",
     req_h="आवश्यकताएँ", req=[
         "Windows 10/11 x64 और CUDA 13 समर्थन वाला NVIDIA ड्राइवर (परीक्षित: 616.92)।",
         "CUDA 13 रनटाइम DLL cublas64_13.dll और cublasLt64_13.dll, साथ में VC++ 2015-2022 x64 रनटाइम।",
@@ -113,7 +113,7 @@ LANG = {
     lim_h="ज्ञात सीमाएँ", lim=[
         "32GB पर 32K प्रीफिल इंजन के RAM गार्ड से टकरा सकता है; 16K स्थिर है। --ram-reserve-mib घटाएँ या --mmap-experts दें।",
         "Xeon E5 v3 में AVX-512 नहीं है: CPU एक्सपर्ट पूल AVX2 पर चलता है और 2x3060 संदर्भ से धीमा है।",
-        "MTP (स्पेकुलेटिव डिकोडिंग) अभी डिफ़ॉल्ट पैक में नहीं है; ड्राफ्टर टेंसर और रेसिपी docs में हैं।",
+        "बेस पैक में MTP ड्राफ्टर नहीं है; तैयार MTP पैक Hugging Face पर है, और कन्वर्ज़न रेसिपी docs में है।",
     ],
     links_h="लिंक", canon="इस पृष्ठ का आधिकारिक संस्करण अंग्रेज़ी है।",
 ),
@@ -128,7 +128,7 @@ LANG = {
         "Este fork añade un script de compilación MSVC nativo para Windows, configuraciones de una tarjeta, un conversor GGUF de Qwen4 y cifras medidas.",
         "Motor 0.6.2, CUDA 13.0.48, MSVC 19.44, C++/CUDA, licencia MIT. No incluye pesos del modelo.",
     ],
-    perf_h="Resultados medidos", perf_caption="Tiempos del motor con basalt-bench, --spec 0, kv int8, n=1 por prueba.",
+    perf_h="Resultados medidos", perf_caption="Tiempos del motor con basalt-bench, --spec 0 / --spec 2 (MTP), kv int8, n=1 por prueba.",
     req_h="Requisitos", req=[
         "Windows 10/11 x64 con un driver NVIDIA compatible con CUDA 13 (probado: 616.92).",
         "DLL de runtime CUDA 13: cublas64_13.dll y cublasLt64_13.dll, más el runtime VC++ 2015-2022 x64.",
@@ -137,7 +137,7 @@ LANG = {
     lim_h="Límites conocidos", lim=[
         "El prefill de 32K puede activar el guard de RAM con 32GB; 16K es estable. Baja --ram-reserve-mib o usa --mmap-experts.",
         "El Xeon E5 v3 no tiene AVX-512: el pool de expertos en CPU usa AVX2 y es más lento que la referencia 2x3060.",
-        "MTP (decodificación especulativa) aún no está en el paquete por defecto; los tensores y la receta están en docs.",
+        "El paquete base no incluye el drafter MTP; el paquete MTP listo está en Hugging Face y la receta de conversión está en docs.",
     ],
     links_h="Enlaces", canon="La versión canónica de esta página es la inglesa.",
 ),
@@ -161,7 +161,7 @@ LANG = {
     lim_h="حدود معروفة", lim=[
         "قد يُطلق prefill بحجم 32K حماية الذاكرة على 32GB؛ أما 16K فمستقر. خفّض --ram-reserve-mib أو استخدم --mmap-experts.",
         "لا يوجد AVX-512 في Xeon E5 v3: يعمل مجمّع الخبراء على AVX2 وهو أبطأ من مرجع 2x3060.",
-        "MTP (فك تشفير تخميني) ليس في الحزمة الافتراضية بعد؛ التنسورات وطريقة التحويل في docs.",
+        "الحزمة الأساسية لا تتضمن مدقق MTP؛ الحزمة الجاهزة على Hugging Face ووصفة التحويل في docs.",
     ],
     links_h="روابط", canon="النسخة الإنجليزية هي النسخة المرجعية لهذه الصفحة.",
 ),
@@ -176,7 +176,7 @@ LANG = {
         "Este fork adiciona script de build MSVC nativo para Windows, configs de uma placa, conversor GGUF do Qwen4 e números medidos.",
         "Motor 0.6.2, CUDA 13.0.48, MSVC 19.44, C++/CUDA, licença MIT. Não inclui pesos do modelo.",
     ],
-    perf_h="Resultados medidos", perf_caption="Tempos do motor com basalt-bench, --spec 0, kv int8, n=1 por teste.",
+    perf_h="Resultados medidos", perf_caption="Tempos do motor com basalt-bench, --spec 0 / --spec 2 (MTP), kv int8, n=1 por teste.",
     req_h="Requisitos", req=[
         "Windows 10/11 x64 com driver NVIDIA compatível com CUDA 13 (testado: 616.92).",
         "DLLs de runtime CUDA 13: cublas64_13.dll e cublasLt64_13.dll, além do runtime VC++ 2015-2022 x64.",
@@ -185,7 +185,7 @@ LANG = {
     lim_h="Limites conhecidos", lim=[
         "Prefill de 32K pode acionar a proteção de RAM com 32GB; 16K é estável. Reduza --ram-reserve-mib ou use --mmap-experts.",
         "O Xeon E5 v3 não tem AVX-512: o pool de especialistas na CPU usa AVX2 e é mais lento que a referência 2x3060.",
-        "MTP (decodificação especulativa) ainda não está no pacote padrão; os tensores e a receita estão em docs.",
+        "O pacote base não inclui o drafter MTP; o pacote MTP pronto está no Hugging Face e a receita de conversão está em docs.",
     ],
     links_h="Links", canon="A versão canônica desta página é a em inglês.",
 ),
@@ -200,7 +200,7 @@ LANG = {
         "Этот форк добавляет нативную сборку MSVC для Windows, конфиги на одну карту, конвертер GGUF Qwen4 и измеренные цифры.",
         "Движок 0.6.2, CUDA 13.0.48, MSVC 19.44, C++/CUDA, лицензия MIT. Веса модели не входят.",
     ],
-    perf_h="Измеренные результаты", perf_caption="Тайминги движка из basalt-bench, --spec 0, kv int8, n=1 на тест.",
+    perf_h="Измеренные результаты", perf_caption="Тайминги движка из basalt-bench, --spec 0 / --spec 2 (MTP), kv int8, n=1 на тест.",
     req_h="Требования", req=[
         "Windows 10/11 x64 и драйвер NVIDIA с поддержкой CUDA 13 (проверено на 616.92).",
         "DLL рантайма CUDA 13: cublas64_13.dll и cublasLt64_13.dll, плюс рантайм VC++ 2015-2022 x64.",
@@ -209,7 +209,7 @@ LANG = {
     lim_h="Известные ограничения", lim=[
         "Префилл 32K может упереться в RAM-guard на 32 ГБ; 16K работает стабильно. Снизьте --ram-reserve-mib или включите --mmap-experts.",
         "На Xeon E5 v3 нет AVX-512: пул экспертов на CPU считает на AVX2 и медленнее эталона на 2x3060.",
-        "MTP (спекулятивное декодирование) пока не входит в базовый пак; тензоры драфтера и рецепт есть в docs.",
+        "Базовый пакет не включает MTP-драфтер; готовый MTP-пак есть на Hugging Face, а рецепт конвертации — в docs.",
     ],
     links_h="Ссылки", canon="Каноническая версия страницы — английская.",
 ),
@@ -233,7 +233,7 @@ LANG = {
     lim_h="既知の制限", lim=[
         "32GB 環境では 32K プリフィルが RAM ガードに掛かることがあります。16K は安定。--ram-reserve-mib を下げるか --mmap-experts を使います。",
         "Xeon E5 v3 は AVX-512 非対応のため、CPU の専門家プールは AVX2 で動作し 2x3060 の参考値より遅くなります。",
-        "MTP（投機的デコード）は既定パックに未収録です。ドラフタのテンソルと手順は docs にあります。",
+        "ベースパックには MTP ドラフタが含まれません。既成の MTP パックは Hugging Face にあり、変換手順は docs にあります。",
     ],
     links_h="リンク", canon="このページの正典は英語版です。",
 ),
@@ -248,7 +248,7 @@ LANG = {
         "Ce fork ajoute un script de build MSVC natif Windows, des configs mono-carte, un convertisseur GGUF Qwen4 et des chiffres mesurés.",
         "Moteur 0.6.2, CUDA 13.0.48, MSVC 19.44, C++/CUDA, licence MIT. Aucun poids de modèle n'est inclus.",
     ],
-    perf_h="Résultats mesurés", perf_caption="Temps moteur via basalt-bench, --spec 0, kv int8, n=1 par test.",
+    perf_h="Résultats mesurés", perf_caption="Temps moteur via basalt-bench, --spec 0 / --spec 2 (MTP), kv int8, n=1 par test.",
     req_h="Prérequis", req=[
         "Windows 10/11 x64 avec un pilote NVIDIA compatible CUDA 13 (testé : 616.92).",
         "DLL runtime CUDA 13 : cublas64_13.dll et cublasLt64_13.dll, plus le runtime VC++ 2015-2022 x64.",
@@ -257,7 +257,7 @@ LANG = {
     lim_h="Limites connues", lim=[
         "Un prefill de 32K peut déclencher la protection RAM avec 32GB ; 16K est stable. Réduisez --ram-reserve-mib ou utilisez --mmap-experts.",
         "Pas d'AVX-512 sur Xeon E5 v3 : le pool d'experts CPU tourne en AVX2 et est plus lent que la référence 2x3060.",
-        "MTP (décodage spéculatif) n'est pas encore dans le pack par défaut ; tenseurs et recette sont dans docs.",
+        "Le pack de base n'inclut pas le drafter MTP ; le pack MTP prêt est sur Hugging Face et la recette de conversion est dans docs.",
     ],
     links_h="Liens", canon="La version canonique de cette page est l'anglaise.",
 ),
@@ -272,7 +272,7 @@ LANG = {
         "Dieser Fork ergänzt ein natives Windows-MSVC-Buildskript, Ein-Karten-Configs, einen Qwen4-GGUF-Konverter und Messwerte.",
         "Engine 0.6.2, CUDA 13.0.48, MSVC 19.44, C++/CUDA, MIT-Lizenz. Es werden keine Modellgewichte ausgeliefert.",
     ],
-    perf_h="Gemessene Ergebnisse", perf_caption="Engine-Zeiten aus basalt-bench, --spec 0, kv int8, n=1 je Test.",
+    perf_h="Gemessene Ergebnisse", perf_caption="Engine-Zeiten aus basalt-bench, --spec 0 / --spec 2 (MTP), kv int8, n=1 je Test.",
     req_h="Voraussetzungen", req=[
         "Windows 10/11 x64 mit einem NVIDIA-Treiber für CUDA 13 (getestet: 616.92).",
         "CUDA-13-Runtime-DLLs cublas64_13.dll und cublasLt64_13.dll sowie die VC++-2015-2022-x64-Runtime.",
@@ -281,7 +281,7 @@ LANG = {
     lim_h="Bekannte Grenzen", lim=[
         "32K-Prefill kann bei 32GB den RAM-Guard auslösen; 16K ist stabil. --ram-reserve-mib senken oder --mmap-experts nutzen.",
         "Kein AVX-512 auf Xeon E5 v3: Der CPU-Expertenpool läuft mit AVX2 und ist langsamer als die 2x3060-Referenz.",
-        "MTP (spekulative Dekodierung) ist noch nicht im Standardpaket; Tensoren und Rezept stehen in docs.",
+        "Das Basispaket enthält keinen MTP-Drafter; das fertige MTP-Paket gibt es auf Hugging Face, das Konvertierungsrezept steht in docs.",
     ],
     links_h="Links", canon="Die kanonische Fassung dieser Seite ist Englisch.",
 ),
@@ -296,7 +296,7 @@ LANG = {
         "Fork ini menambahkan skrip build MSVC native Windows, konfigurasi satu kartu, konverter GGUF Qwen4, dan angka terukur.",
         "Mesin 0.6.2, CUDA 13.0.48, MSVC 19.44, C++/CUDA, lisensi MIT. Bobot model tidak disertakan.",
     ],
-    perf_h="Hasil terukur", perf_caption="Waktu mesin dari basalt-bench, --spec 0, kv int8, n=1 per uji.",
+    perf_h="Hasil terukur", perf_caption="Waktu mesin dari basalt-bench, --spec 0 / --spec 2 (MTP), kv int8, n=1 per uji.",
     req_h="Kebutuhan", req=[
         "Windows 10/11 x64 dengan driver NVIDIA yang mendukung CUDA 13 (diuji: 616.92).",
         "DLL runtime CUDA 13: cublas64_13.dll dan cublasLt64_13.dll, plus runtime VC++ 2015-2022 x64.",
@@ -305,7 +305,7 @@ LANG = {
     lim_h="Batasan yang diketahui", lim=[
         "Prefill 32K dapat memicu pengaman RAM pada 32GB; 16K stabil. Turunkan --ram-reserve-mib atau pakai --mmap-experts.",
         "Xeon E5 v3 tidak punya AVX-512: kumpulan pakar CPU berjalan di AVX2 dan lebih lambat dari referensi 2x3060.",
-        "MTP (decoding spekulatif) belum ada di paket bawaan; tensor drafter dan resepnya ada di docs.",
+        "Paket dasar tidak menyertakan drafter MTP; paket MTP siap pakai ada di Hugging Face dan resep konversinya ada di docs.",
     ],
     links_h="Tautan", canon="Versi kanonis halaman ini adalah bahasa Inggris.",
 ),
@@ -320,7 +320,7 @@ LANG = {
         "এই ফর্ক Windows MSVC বিল্ড স্ক্রিপ্ট, এক-কার্ড কনফিগ, Qwen4 GGUF কনভার্টার ও মাপা সংখ্যা যোগ করে।",
         "ইঞ্জিন 0.6.2, CUDA 13.0.48, MSVC 19.44, C++/CUDA, MIT লাইসেন্স। মডেল ওয়েট অন্তর্ভুক্ত নয়।",
     ],
-    perf_h="মাপা ফলাফল", perf_caption="basalt-bench ইঞ্জিন টাইমিং, --spec 0, kv int8, প্রতি টেস্টে n=1।",
+    perf_h="মাপা ফলাফল", perf_caption="basalt-bench ইঞ্জিন টাইমিং, --spec 0 / --spec 2 (MTP), kv int8, প্রতি টেস্টে n=1।",
     req_h="প্রয়োজনীয়তা", req=[
         "Windows 10/11 x64 এবং CUDA 13 সমর্থিত NVIDIA ড্রাইভার (পরীক্ষিত: 616.92)।",
         "CUDA 13 রানটাইম DLL: cublas64_13.dll ও cublasLt64_13.dll, সঙ্গে VC++ 2015-2022 x64 রানটাইম।",
@@ -329,7 +329,7 @@ LANG = {
     lim_h="জানা সীমাবদ্ধতা", lim=[
         "32GB-এ 32K প্রিফিল ইঞ্জিনের RAM গার্ডে আটকাতে পারে; 16K স্থিতিশীল। --ram-reserve-mib কমান বা --mmap-experts ব্যবহার করুন।",
         "Xeon E5 v3-এ AVX-512 নেই: CPU এক্সপার্ট পুল AVX2-তে চলে এবং 2x3060 রেফারেন্সের চেয়ে ধীর।",
-        "MTP (স্পেকুলেটিভ ডিকোডিং) এখনও ডিফল্ট প্যাকে নেই; ড্রাফটার টেনসর ও রেসিপি docs-এ আছে।",
+        "বেস প্যাকে MTP ড্রাফটার নেই; রেডিমেড MTP প্যাক Hugging Face-এ আছে এবং কনভার্সন রেসিপি docs-এ আছে।",
     ],
     links_h="লিংক", canon="এই পৃষ্ঠার প্রামাণ্য সংস্করণ ইংরেজি।",
 ),
@@ -353,7 +353,7 @@ LANG = {
     lim_h="معلوم حدود", lim=[
         "32GB پر 32K پریفِل انجن کے RAM گارڈ سے ٹکرا سکتا ہے؛ 16K مستحکم ہے۔ --ram-reserve-mib کم کریں یا --mmap-experts دیں۔",
         "Xeon E5 v3 میں AVX-512 نہیں: CPU ماہر پول AVX2 پر چلتا ہے اور 2x3060 حوالے سے سست ہے۔",
-        "MTP (تخمینی ڈیکوڈنگ) ابھی ڈیفالٹ پیک میں نہیں؛ ڈرافٹر ٹینسر اور ترکیب docs میں ہیں۔",
+        "بنیادی پیک میں MTP ڈرافٹر شامل نہیں؛ تیار MTP پیک Hugging Face پر ہے اور کنورژن ترکیب docs میں ہے۔",
     ],
     links_h="روابط", canon="اس صفحے کا مستند نسخہ انگریزی ہے۔",
 ),
@@ -368,7 +368,7 @@ LANG = {
         "이 포크는 Windows 네이티브 MSVC 빌드 스크립트, 단일 카드 설정, Qwen4 GGUF 변환기, 측정값을 추가합니다.",
         "엔진 0.6.2, CUDA 13.0.48, MSVC 19.44, C++/CUDA, MIT 라이선스. 모델 가중치는 포함되지 않습니다.",
     ],
-    perf_h="측정 결과", perf_caption="basalt-bench 엔진 타이밍, --spec 0, kv int8, 테스트당 n=1.",
+    perf_h="측정 결과", perf_caption="basalt-bench 엔진 타이밍, --spec 0 / --spec 2 (MTP), kv int8, 테스트당 n=1.",
     req_h="요구 사항", req=[
         "Windows 10/11 x64와 CUDA 13을 지원하는 NVIDIA 드라이버(검증: 616.92).",
         "CUDA 13 런타임 DLL cublas64_13.dll, cublasLt64_13.dll 및 VC++ 2015-2022 x64 런타임.",
@@ -377,7 +377,7 @@ LANG = {
     lim_h="알려진 한계", lim=[
         "32GB에서는 32K 프리필이 RAM 가드에 걸릴 수 있습니다. 16K는 안정적입니다. --ram-reserve-mib를 낮추거나 --mmap-experts를 쓰세요.",
         "Xeon E5 v3에는 AVX-512가 없어 CPU 전문가 풀이 AVX2로 돌며 2x3060 기준보다 느립니다.",
-        "MTP(추측 디코딩)는 아직 기본 팩에 없습니다. 드래프터 텐서와 방법은 docs에 있습니다.",
+        "기본 팩에는 MTP 드래프터가 포함되지 않습니다. 완성된 MTP 팩은 Hugging Face에 있고 변환 방법은 docs에 있습니다.",
     ],
     links_h="링크", canon="이 페이지의 표준본은 영어입니다.",
 ),
@@ -392,7 +392,7 @@ LANG = {
         "Bu çatal Windows MSVC derleme betiği, tek kart yapılandırmaları, Qwen4 GGUF dönüştürücüsü ve ölçülen değerleri ekler.",
         "Motor 0.6.2, CUDA 13.0.48, MSVC 19.44, C++/CUDA, MIT lisansı. Model ağırlıkları paket içinde değildir.",
     ],
-    perf_h="Ölçülen sonuçlar", perf_caption="basalt-bench motor zamanlamaları, --spec 0, kv int8, test başına n=1.",
+    perf_h="Ölçülen sonuçlar", perf_caption="basalt-bench motor zamanlamaları, --spec 0 / --spec 2 (MTP), kv int8, test başına n=1.",
     req_h="Gereksinimler", req=[
         "Windows 10/11 x64 ve CUDA 13 destekli NVIDIA sürücüsü (test: 616.92).",
         "CUDA 13 çalışma zamanı DLL'leri cublas64_13.dll ve cublasLt64_13.dll, ayrıca VC++ 2015-2022 x64 çalışma zamanı.",
@@ -401,7 +401,7 @@ LANG = {
     lim_h="Bilinen sınırlar", lim=[
         "32GB'da 32K prefill motorun RAM korumasına takılabilir; 16K kararlı. --ram-reserve-mib değerini düşürün veya --mmap-experts kullanın.",
         "Xeon E5 v3'te AVX-512 yok: CPU uzman havuzu AVX2 ile çalışır ve 2x3060 referansından yavaştır.",
-        "MTP (spekülatif kod çözme) henüz varsayılan pakette değil; drafter tensörleri ve tarif docs içinde.",
+        "Temel pakette MTP drafter yok; hazır MTP paketi Hugging Face'te, dönüştürme tarifi docs'ta.",
     ],
     links_h="Bağlantılar", canon="Bu sayfanın kanonik sürümü İngilizcedir.",
 ),
@@ -416,7 +416,7 @@ LANG = {
         "Fork này bổ sung script build MSVC gốc Windows, cấu hình một card, bộ chuyển GGUF Qwen4 và số đo thực tế.",
         "Engine 0.6.2, CUDA 13.0.48, MSVC 19.44, C++/CUDA, giấy phép MIT. Không kèm trọng số mô hình.",
     ],
-    perf_h="Kết quả đo", perf_caption="Thời gian từ engine qua basalt-bench, --spec 0, kv int8, n=1 mỗi bài.",
+    perf_h="Kết quả đo", perf_caption="Thời gian từ engine qua basalt-bench, --spec 0 / --spec 2 (MTP), kv int8, n=1 mỗi bài.",
     req_h="Yêu cầu", req=[
         "Windows 10/11 x64 với driver NVIDIA hỗ trợ CUDA 13 (đã thử: 616.92).",
         "DLL runtime CUDA 13: cublas64_13.dll và cublasLt64_13.dll, cùng runtime VC++ 2015-2022 x64.",
@@ -425,7 +425,7 @@ LANG = {
     lim_h="Giới hạn đã biết", lim=[
         "Prefill 32K có thể chạm chốt RAM trên 32GB; 16K ổn định. Giảm --ram-reserve-mib hoặc dùng --mmap-experts.",
         "Xeon E5 v3 không có AVX-512: pool chuyên gia CPU chạy AVX2 và chậm hơn mốc 2x3060.",
-        "MTP (giải mã suy đoán) chưa có trong gói mặc định; tensor drafter và công thức nằm trong docs.",
+        "Gói cơ bản không có MTP drafter; gói MTP sẵn có trên Hugging Face và công thức chuyển đổi nằm trong docs.",
     ],
     links_h="Liên kết", canon="Bản tiếng Anh là bản chuẩn của trang này.",
 ),
@@ -829,7 +829,7 @@ def llms():
 - Prefill 4096: 1177 tok/s engine / 1093 wall; prefill 16384: 2183 / 2005.
 - Expert placement during decode: VRAM 7.4 GiB (39%%), page-locked RAM 11.4 GiB (61%%), SSD 0%%.
 - License: MIT. Model weights are not distributed; Qwen weights follow the Qwen license.
-- Date of measurements: 2026-12-04. Method: basalt-bench engine timings, --spec 0, kv int8, n=1.
+- Date of measurements: 2026-12-04. Method: basalt-bench engine timings, --spec 0 / --spec 2 (MTP), kv int8, n=1.
 
 ## Canonical URLs
 

@@ -2,7 +2,7 @@
 
 > Tek NVIDIA RTX 3060 12GB (Ampere, sm_86) ve 32GB RAM için MIT çatalı. MTP (spec 2) ile Windows'ta 83.6 tok/s (struct) / 56.1 tok/s (conv) değerine ulaşır; SSD'den okuma %0.
 
-**Ölçülen sonuçlar** — basalt-bench motor zamanlamaları, --spec 0, kv int8, test başına n=1.
+**Ölçülen sonuçlar** — basalt-bench motor zamanlamaları, --spec 0 / --spec 2 (MTP), kv int8, test başına n=1.
 
 | test | tok/s | note |
 | --- | ---: | --- |
@@ -29,7 +29,7 @@
 
 - 32GB'da 32K prefill motorun RAM korumasına takılabilir; 16K kararlı. --ram-reserve-mib değerini düşürün veya --mmap-experts kullanın.
 - Xeon E5 v3'te AVX-512 yok: CPU uzman havuzu AVX2 ile çalışır ve 2x3060 referansından yavaştır.
-- MTP (spekülatif kod çözme) henüz varsayılan pakette değil; drafter tensörleri ve tarif docs içinde.
+- Temel pakette MTP drafter yok; hazır MTP paketi Hugging Face'te, dönüştürme tarifi docs'ta.
 
 ## Bağlantılar
 

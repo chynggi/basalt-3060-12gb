@@ -80,7 +80,7 @@
       <h2>Измеренные результаты</h2>
       <div class="tablewrap">
         <table>
-          <caption>Тайминги движка из basalt-bench, --spec 0, kv int8, n=1 на тест.</caption>
+          <caption>Тайминги движка из basalt-bench, --spec 0 / --spec 2 (MTP), kv int8, n=1 на тест.</caption>
           <thead><tr><th scope="col">test</th><th scope="col">tok/s</th><th scope="col">note</th></tr></thead>
           <tbody>
       <tr><td>conv (MTP spec 2)</td><td>56.1</td><td>1,053 tokens, 75.6% accept</td></tr>
@@ -116,7 +116,7 @@ bin\basalt-bench.exe --model models\Qwen4-35B-A3B-UD-Q4_K_M.basalt -t conv,struc
       <ul class="callout">
     <li>Префилл 32K может упереться в RAM-guard на 32 ГБ; 16K работает стабильно. Снизьте --ram-reserve-mib или включите --mmap-experts.</li>
     <li>На Xeon E5 v3 нет AVX-512: пул экспертов на CPU считает на AVX2 и медленнее эталона на 2x3060.</li>
-    <li>MTP (спекулятивное декодирование) пока не входит в базовый пак; тензоры драфтера и рецепт есть в docs.</li>
+    <li>Базовый пакет не включает MTP-драфтер; готовый MTP-пак есть на Hugging Face, а рецепт конвертации — в docs.</li>
       </ul>
     </section>
 

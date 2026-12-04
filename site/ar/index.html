@@ -116,7 +116,7 @@ bin\basalt-bench.exe --model models\Qwen4-35B-A3B-UD-Q4_K_M.basalt -t conv,struc
       <ul class="callout">
     <li>قد يُطلق prefill بحجم 32K حماية الذاكرة على 32GB؛ أما 16K فمستقر. خفّض --ram-reserve-mib أو استخدم --mmap-experts.</li>
     <li>لا يوجد AVX-512 في Xeon E5 v3: يعمل مجمّع الخبراء على AVX2 وهو أبطأ من مرجع 2x3060.</li>
-    <li>MTP (فك تشفير تخميني) ليس في الحزمة الافتراضية بعد؛ التنسورات وطريقة التحويل في docs.</li>
+    <li>الحزمة الأساسية لا تتضمن مدقق MTP؛ الحزمة الجاهزة على Hugging Face ووصفة التحويل في docs.</li>
       </ul>
     </section>
 

@@ -2,7 +2,7 @@
 
 > Fork MIT Basalt untuk satu NVIDIA RTX 3060 12GB (Ampere, sm_86) dengan 32GB RAM. Dengan MTP (spec 2) mencapai 83.6 tok/s (struct) / 56.1 tok/s (conv) di Windows; 0% dibaca dari SSD.
 
-**Hasil terukur** — Waktu mesin dari basalt-bench, --spec 0, kv int8, n=1 per uji.
+**Hasil terukur** — Waktu mesin dari basalt-bench, --spec 0 / --spec 2 (MTP), kv int8, n=1 per uji.
 
 | test | tok/s | note |
 | --- | ---: | --- |
@@ -29,7 +29,7 @@
 
 - Prefill 32K dapat memicu pengaman RAM pada 32GB; 16K stabil. Turunkan --ram-reserve-mib atau pakai --mmap-experts.
 - Xeon E5 v3 tidak punya AVX-512: kumpulan pakar CPU berjalan di AVX2 dan lebih lambat dari referensi 2x3060.
-- MTP (decoding spekulatif) belum ada di paket bawaan; tensor drafter dan resepnya ada di docs.
+- Paket dasar tidak menyertakan drafter MTP; paket MTP siap pakai ada di Hugging Face dan resep konversinya ada di docs.
 
 ## Tautan
 

@@ -13,7 +13,7 @@
     "ram-reserve-mib": 512,
     "expert-cache": "auto",
     "prefill": 8192,
-    "spec": 4
+    "spec": 2
   },
   "server": { "host": "127.0.0.1", "port": 8080 }
 }

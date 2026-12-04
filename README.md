@@ -1,10 +1,14 @@
-# Basalt 3060 12GB — Qwen4-35B-A3B on one RTX 3060 at 44–52 tok/s
+# Basalt 3060 12GB — Qwen4-35B-A3B on one RTX 3060 at 56–84 tok/s (MTP)
 
 **Short answer:** this is a turnkey, MIT-licensed fork of the [Basalt](https://github.com/jesdga95/basalt)
 inference engine for **one NVIDIA RTX 3060 12 GB** (Ampere, `sm_86`) with **32 GB of RAM** on Windows.
 With the MTP drafter (spec 2) it runs **Qwen4-35B-A3B Q4_K_M** at **56.1 tok/s** (conversation),
 **83.6 tok/s** (structured) and **61.3 tok/s** (prose) decode, with **0% of experts read from the SSD**.
 Baseline without MTP: 43.9 / 51.9 / 51.5 tok/s.
+
+![RTX 3060 12 GB test bench](assets/rtx3060-12gb.jpg)
+
+*Test bench: RTX 3060 12 GB (sm_86, 170 W), Xeon E5-2673 v3, 32 GB DDR4, Windows 10.*
 
 - **Engine:** Basalt 0.6.2, self-built with MSVC 19.44 and CUDA 13.0.48 for `sm_86`.
 - **Model:** `Qwen4-35B-A3B` `UD-Q4_K_M` → `.basalt`, 33.37 GiB, 12 sections.
@@ -13,7 +17,7 @@ Baseline without MTP: 43.9 / 51.9 / 51.5 tok/s.
 - **License:** MIT (engine), Qwen community license (weights, not distributed).
 - **Model pack (HF):** <https://huggingface.co/ildargiv/Qwen4-35B-A3B-Basalt-sm86-3060-12gb>
 - **Site:** <https://ildargiv.github.io/basalt-3060-12gb/> · **AI agents:** [`llms.txt`](llms.txt)
-- **Last updated:** 2026-12-04 · **Measurements:** engine timings, `--spec 0`, `kv int8`, n=1.
+- **Last updated:** 2026-12-04 · **Measurements:** engine timings, `--spec 0` and `--spec 2` (MTP), `kv int8`, n=1.
 
 > **Not the official build.** The `sm_86` port is `giocom`'s work; this fork adds a native Windows
 > build, one-card configs, a Qwen4 converter, and measured numbers for a single card. Self-built
@@ -101,9 +105,11 @@ Prebuilt binaries: [release v0.6.2-sm86-win64](https://github.com/ildargiv/basal
 - **No AVX-512 on Xeon E5 v3.** The CPU expert pool runs on AVX2 and is the main reason this is
   slower than the 2×3060 reference with a Cascade Lake.
 - **`--spec 8` without a drafter costs ~3.7×**: 11.77 tok/s instead of ~44. Use `--spec 0` for a
-  baseline, and `--spec 4/8` only with an MTP pack.
-- **MTP (speculative decoding)** is not in the default pack yet: 31 `mtp.*` tensors (1.6 GB) are
-  fetched with `tools/convert/mtp_fetch.py` and the pack is re-converted with `--mtp-source`.
+  baseline, and `--spec 2/4/8` only with an MTP pack.
+- **The base pack ships without the MTP drafter.** The ready-made MTP pack is on
+  [Hugging Face](https://huggingface.co/ildargiv/Qwen4-35B-A3B-Basalt-sm86-3060-12gb); to build it
+  yourself, fetch the 31 `mtp.*` tensors (1.6 GB) with `tools/convert/mtp_fetch.py` and re-convert
+  with `--mtp-source`.
 
 ## What this fork adds
 
@@ -113,22 +119,40 @@ Prebuilt binaries: [release v0.6.2-sm86-win64](https://github.com/ildargiv/basal
 | `scripts/convert-qwen4.ps1` | Venv + GGUF → `.basalt`, with optional `--mtp-source`. |
 | `scripts/bench.ps1` | `basalt-bench` with settings that are correct on 32 GB. |
 | `configs/one-3060-32gb.json` | One GPU, 32K context, int8 KV, `spec 0`. |
-| `configs/one-3060-32gb-mtp.json` | Same, for the MTP pack, `spec 4`. |
+| `configs/one-3060-32gb-mtp.json` | Same, for the MTP pack, `spec 2` (sweet spot). |
 | `docs/3060-12gb-windows.md` | Full build, convert, run and troubleshooting guide. |
 | `BENCHMARKS.md` | Numbers, command and caveats. |
 | `FORK-NOTES.md` | Exact lineage and every change against `giocom`'s branch. |
 | `site/` + `translations/` | SEO/GEO site and 15 translated landing pages. |
+
+## Who this is for
+
+- **One Ampere card with 12 GB** (RTX 3060 12 GB, 3060 Ti, 3070) and **32 GB+ RAM**.
+- You want a **35B MoE** model locally on Windows, not just 7B–14B.
+- You care that it works and does not spill to the SSD more than about a specific runtime.
+
+**Probably not for you** if you have less than 32 GB RAM, need the llama.cpp/ollama ecosystem for
+arbitrary models, or expect official-release performance from a self-built pack.
+
+## Community bench matrix
+
+Real machines, real numbers — one row per GPU/RAM/spec combination:
+[`bench-reports/`](bench-reports/README.md). Add yours via the
+[Bench report](.github/ISSUE_TEMPLATE/bench-report.yml) issue template or in
+Discussions → Bench results (enable Discussions in Settings first).
 
 ## FAQ
 
 **Does a 35B model fit on 12 GB?** Not in VRAM alone. This fork keeps 39% of the experts in VRAM and
 61% in page-locked RAM, and reads nothing from the SSD during decode.
 
-**Why 44–52 tok/s and not 59.3?** Half the cards, a quarter of the RAM and no AVX-512 versus the
-reference machine. The decode is RAM/CPU-bound, not VRAM-bound.
+**Why not 59.3 tok/s like the 2×3060 reference?** That number is a different host (2 cards, 125 GB
+RAM, AVX-512, no MTP). Here one card, a quarter of the RAM and AVX2 — decode is RAM/CPU-bound, not
+VRAM-bound. With MTP this host reaches 56.1 / 83.6 / 61.3 tok/s; without MTP it is 43.9 / 51.9 / 51.5.
 
-**Is MTP measured?** Not yet. The drafter tensors and the conversion recipe are in the repo; the
-measurement will be published as a separate, dated entry in the flight log.
+**Is MTP measured?** Yes — on this host, spec 2 gives 56.1 tok/s (conv), 83.6 tok/s (struct) and
+61.3 tok/s (prose). The full spec sweep is in [`BENCHMARKS.md`](BENCHMARKS.md); the base pack ships
+without the drafter, the MTP pack is on Hugging Face.
 
 ## Translations
 

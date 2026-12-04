@@ -29,7 +29,7 @@
 
 - 32GB 内存下 32K 预填充可能触发引擎内存保护；16K 稳定。可降低 --ram-reserve-mib 或启用 --mmap-experts。
 - Xeon E5 v3 无 AVX-512：CPU 专家池走 AVX2，比 2x3060 参考机慢。
-- MTP（投机解码）尚未进入默认包；草稿张量与转换步骤见 docs。
+- 基础包不含 MTP 草稿器；现成的 MTP 包在 Hugging Face 上，转换步骤见 docs。
 
 ## 链接
 

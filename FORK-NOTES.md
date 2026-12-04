@@ -25,7 +25,7 @@ Engine version in the tree: **Basalt 0.6.2**.
 | `scripts/convert-qwen4.ps1` | Creates the Python venv and converts a Qwen4 GGUF, with or without MTP. |
 | `scripts/bench.ps1` | Runs `basalt-bench` with the settings that are correct on 32 GB. |
 | `configs/one-3060-32gb.json` | Serve config: one GPU, 32K context, int8 KV, `spec 0`. |
-| `configs/one-3060-32gb-mtp.json` | Same, for the MTP pack, `spec 4`. |
+| `configs/one-3060-32gb-mtp.json` | Same, for the MTP pack, `spec 2` (sweet spot). |
 | `docs/3060-12gb-windows.md` | Full build/convert/run/troubleshooting guide. |
 | `BENCHMARKS.md` | Measured numbers and the exact command. |
 

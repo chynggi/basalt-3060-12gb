@@ -80,7 +80,7 @@
       <h2>मापे गए परिणाम</h2>
       <div class="tablewrap">
         <table>
-          <caption>basalt-bench इंजन टाइमिंग, --spec 0, kv int8, प्रति टेस्ट n=1।</caption>
+          <caption>basalt-bench इंजन टाइमिंग, --spec 0 / --spec 2 (MTP), kv int8, प्रति टेस्ट n=1।</caption>
           <thead><tr><th scope="col">test</th><th scope="col">tok/s</th><th scope="col">note</th></tr></thead>
           <tbody>
       <tr><td>conv (MTP spec 2)</td><td>56.1</td><td>1,053 tokens, 75.6% accept</td></tr>
@@ -116,7 +116,7 @@ bin\basalt-bench.exe --model models\Qwen4-35B-A3B-UD-Q4_K_M.basalt -t conv,struc
       <ul class="callout">
     <li>32GB पर 32K प्रीफिल इंजन के RAM गार्ड से टकरा सकता है; 16K स्थिर है। --ram-reserve-mib घटाएँ या --mmap-experts दें।</li>
     <li>Xeon E5 v3 में AVX-512 नहीं है: CPU एक्सपर्ट पूल AVX2 पर चलता है और 2x3060 संदर्भ से धीमा है।</li>
-    <li>MTP (स्पेकुलेटिव डिकोडिंग) अभी डिफ़ॉल्ट पैक में नहीं है; ड्राफ्टर टेंसर और रेसिपी docs में हैं।</li>
+    <li>बेस पैक में MTP ड्राफ्टर नहीं है; तैयार MTP पैक Hugging Face पर है, और कन्वर्ज़न रेसिपी docs में है।</li>
       </ul>
     </section>
 

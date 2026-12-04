@@ -80,7 +80,7 @@
       <h2>Résultats mesurés</h2>
       <div class="tablewrap">
         <table>
-          <caption>Temps moteur via basalt-bench, --spec 0, kv int8, n=1 par test.</caption>
+          <caption>Temps moteur via basalt-bench, --spec 0 / --spec 2 (MTP), kv int8, n=1 par test.</caption>
           <thead><tr><th scope="col">test</th><th scope="col">tok/s</th><th scope="col">note</th></tr></thead>
           <tbody>
       <tr><td>conv (MTP spec 2)</td><td>56.1</td><td>1,053 tokens, 75.6% accept</td></tr>
@@ -116,7 +116,7 @@ bin\basalt-bench.exe --model models\Qwen4-35B-A3B-UD-Q4_K_M.basalt -t conv,struc
       <ul class="callout">
     <li>Un prefill de 32K peut déclencher la protection RAM avec 32GB ; 16K est stable. Réduisez --ram-reserve-mib ou utilisez --mmap-experts.</li>
     <li>Pas d&#x27;AVX-512 sur Xeon E5 v3 : le pool d&#x27;experts CPU tourne en AVX2 et est plus lent que la référence 2x3060.</li>
-    <li>MTP (décodage spéculatif) n&#x27;est pas encore dans le pack par défaut ; tenseurs et recette sont dans docs.</li>
+    <li>Le pack de base n&#x27;inclut pas le drafter MTP ; le pack MTP prêt est sur Hugging Face et la recette de conversion est dans docs.</li>
       </ul>
     </section>
 

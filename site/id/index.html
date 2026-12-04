@@ -80,7 +80,7 @@
       <h2>Hasil terukur</h2>
       <div class="tablewrap">
         <table>
-          <caption>Waktu mesin dari basalt-bench, --spec 0, kv int8, n=1 per uji.</caption>
+          <caption>Waktu mesin dari basalt-bench, --spec 0 / --spec 2 (MTP), kv int8, n=1 per uji.</caption>
           <thead><tr><th scope="col">test</th><th scope="col">tok/s</th><th scope="col">note</th></tr></thead>
           <tbody>
       <tr><td>conv (MTP spec 2)</td><td>56.1</td><td>1,053 tokens, 75.6% accept</td></tr>
@@ -116,7 +116,7 @@ bin\basalt-bench.exe --model models\Qwen4-35B-A3B-UD-Q4_K_M.basalt -t conv,struc
       <ul class="callout">
     <li>Prefill 32K dapat memicu pengaman RAM pada 32GB; 16K stabil. Turunkan --ram-reserve-mib atau pakai --mmap-experts.</li>
     <li>Xeon E5 v3 tidak punya AVX-512: kumpulan pakar CPU berjalan di AVX2 dan lebih lambat dari referensi 2x3060.</li>
-    <li>MTP (decoding spekulatif) belum ada di paket bawaan; tensor drafter dan resepnya ada di docs.</li>
+    <li>Paket dasar tidak menyertakan drafter MTP; paket MTP siap pakai ada di Hugging Face dan resep konversinya ada di docs.</li>
       </ul>
     </section>
 

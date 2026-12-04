@@ -2,7 +2,7 @@
 
 > NVIDIA RTX 3060 12GB(Ampere, sm_86) 한 장과 32GB RAM용 MIT 포크입니다. MTP(spec 2)로 Windows에서 최대 83.6 tok/s(struct) / 56.1 tok/s(conv)를 달성하며 SSD 읽기는 0%입니다。
 
-**측정 결과** — basalt-bench 엔진 타이밍, --spec 0, kv int8, 테스트당 n=1.
+**측정 결과** — basalt-bench 엔진 타이밍, --spec 0 / --spec 2 (MTP), kv int8, 테스트당 n=1.
 
 | test | tok/s | note |
 | --- | ---: | --- |
@@ -29,7 +29,7 @@
 
 - 32GB에서는 32K 프리필이 RAM 가드에 걸릴 수 있습니다. 16K는 안정적입니다. --ram-reserve-mib를 낮추거나 --mmap-experts를 쓰세요.
 - Xeon E5 v3에는 AVX-512가 없어 CPU 전문가 풀이 AVX2로 돌며 2x3060 기준보다 느립니다.
-- MTP(추측 디코딩)는 아직 기본 팩에 없습니다. 드래프터 텐서와 방법은 docs에 있습니다.
+- 기본 팩에는 MTP 드래프터가 포함되지 않습니다. 완성된 MTP 팩은 Hugging Face에 있고 변환 방법은 docs에 있습니다.
 
 ## 링크
 

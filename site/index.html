@@ -116,7 +116,7 @@ bin\basalt-bench.exe --model models\Qwen4-35B-A3B-UD-Q4_K_M.basalt -t conv,struc
       <ul class="callout">
     <li>32K prefill can trip the engine RAM guard on 32GB; 16K is stable. Lower --ram-reserve-mib or use --mmap-experts.</li>
     <li>No AVX-512 on Xeon E5 v3: the CPU expert pool runs on AVX2 and is slower than the 2x3060 reference.</li>
-    <li>MTP (speculative decoding) is not in the default pack yet; the drafter tensors and the conversion recipe are in docs.</li>
+    <li>The base pack ships without the MTP drafter; the ready-made MTP pack is on Hugging Face, and the conversion recipe is in docs.</li>
       </ul>
     </section>
   <section id="faq">

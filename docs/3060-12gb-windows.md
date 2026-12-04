@@ -93,7 +93,8 @@ Then re-convert with the drafter:
   --force --workers 8
 ```
 
-Run with `--spec 4` (three drafts, the reference's `win=4`) or the engine default of 8.
+Run with `--spec 2` (the measured sweet spot on this host); spec 4 over-drafts on conversation,
+and the engine default is 8.
 
 ## 6. Config
 
@@ -120,7 +121,7 @@ Run with `--spec 4` (three drafts, the reference's `win=4`) or the engine defaul
 ```
 
 Model paths are relative to the config file. Use `one-3060-32gb-mtp.json` for the MTP pack
-(that one leaves `spec` at the engine default).
+(that one sets `spec` to 2, the measured sweet spot).
 
 ## 7. Run
 

@@ -2,7 +2,7 @@
 
 > Fork MIT prêt à l'emploi du moteur Basalt pour une NVIDIA RTX 3060 12GB (Ampere, sm_86) avec 32GB de RAM. Avec MTP (spec 2) il atteint 83.6 tok/s (struct) / 56.1 tok/s (conv) sous Windows ; 0% lu depuis le SSD.
 
-**Résultats mesurés** — Temps moteur via basalt-bench, --spec 0, kv int8, n=1 par test.
+**Résultats mesurés** — Temps moteur via basalt-bench, --spec 0 / --spec 2 (MTP), kv int8, n=1 par test.
 
 | test | tok/s | note |
 | --- | ---: | --- |
@@ -29,7 +29,7 @@
 
 - Un prefill de 32K peut déclencher la protection RAM avec 32GB ; 16K est stable. Réduisez --ram-reserve-mib ou utilisez --mmap-experts.
 - Pas d'AVX-512 sur Xeon E5 v3 : le pool d'experts CPU tourne en AVX2 et est plus lent que la référence 2x3060.
-- MTP (décodage spéculatif) n'est pas encore dans le pack par défaut ; tenseurs et recette sont dans docs.
+- Le pack de base n'inclut pas le drafter MTP ; le pack MTP prêt est sur Hugging Face et la recette de conversion est dans docs.
 
 ## Liens
 

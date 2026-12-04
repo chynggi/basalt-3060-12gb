@@ -2,7 +2,7 @@
 
 > MIT-Fork der Basalt-Engine für eine NVIDIA RTX 3060 12GB (Ampere, sm_86) mit 32GB RAM. Mit MTP (spec 2) erreicht er bis zu 83.6 tok/s (struct) / 56.1 tok/s (conv) unter Windows; 0% vom SSD gelesen.
 
-**Gemessene Ergebnisse** — Engine-Zeiten aus basalt-bench, --spec 0, kv int8, n=1 je Test.
+**Gemessene Ergebnisse** — Engine-Zeiten aus basalt-bench, --spec 0 / --spec 2 (MTP), kv int8, n=1 je Test.
 
 | test | tok/s | note |
 | --- | ---: | --- |
@@ -29,7 +29,7 @@
 
 - 32K-Prefill kann bei 32GB den RAM-Guard auslösen; 16K ist stabil. --ram-reserve-mib senken oder --mmap-experts nutzen.
 - Kein AVX-512 auf Xeon E5 v3: Der CPU-Expertenpool läuft mit AVX2 und ist langsamer als die 2x3060-Referenz.
-- MTP (spekulative Dekodierung) ist noch nicht im Standardpaket; Tensoren und Rezept stehen in docs.
+- Das Basispaket enthält keinen MTP-Drafter; das fertige MTP-Paket gibt es auf Hugging Face, das Konvertierungsrezept steht in docs.
 
 ## Links
 

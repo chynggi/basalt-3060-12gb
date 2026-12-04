@@ -2,7 +2,7 @@
 
 > Bản fork MIT của engine Basalt cho một NVIDIA RTX 3060 12GB (Ampere, sm_86) với 32GB RAM. Với MTP (spec 2) đạt 83.6 tok/s (struct) / 56.1 tok/s (conv) trên Windows; 0% đọc từ SSD.
 
-**Kết quả đo** — Thời gian từ engine qua basalt-bench, --spec 0, kv int8, n=1 mỗi bài.
+**Kết quả đo** — Thời gian từ engine qua basalt-bench, --spec 0 / --spec 2 (MTP), kv int8, n=1 mỗi bài.
 
 | test | tok/s | note |
 | --- | ---: | --- |
@@ -29,7 +29,7 @@
 
 - Prefill 32K có thể chạm chốt RAM trên 32GB; 16K ổn định. Giảm --ram-reserve-mib hoặc dùng --mmap-experts.
 - Xeon E5 v3 không có AVX-512: pool chuyên gia CPU chạy AVX2 và chậm hơn mốc 2x3060.
-- MTP (giải mã suy đoán) chưa có trong gói mặc định; tensor drafter và công thức nằm trong docs.
+- Gói cơ bản không có MTP drafter; gói MTP sẵn có trên Hugging Face và công thức chuyển đổi nằm trong docs.
 
 ## Liên kết
 

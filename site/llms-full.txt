@@ -31,7 +31,7 @@ A turnkey, MIT-licensed fork of the Basalt inference engine for one NVIDIA RTX 3
 
 - 32K prefill can trip the engine RAM guard on 32GB; 16K is stable. Lower --ram-reserve-mib or use --mmap-experts.
 - No AVX-512 on Xeon E5 v3: the CPU expert pool runs on AVX2 and is slower than the 2x3060 reference.
-- MTP (speculative decoding) is not in the default pack yet; the drafter tensors and the conversion recipe are in docs.
+- The base pack ships without the MTP drafter; the ready-made MTP pack is on Hugging Face, and the conversion recipe is in docs.
 
 ## Basalt 3060 12GB (zh-Hans)
 
@@ -64,7 +64,7 @@ A turnkey, MIT-licensed fork of the Basalt inference engine for one NVIDIA RTX 3
 
 - 32GB 内存下 32K 预填充可能触发引擎内存保护；16K 稳定。可降低 --ram-reserve-mib 或启用 --mmap-experts。
 - Xeon E5 v3 无 AVX-512：CPU 专家池走 AVX2，比 2x3060 参考机慢。
-- MTP（投机解码）尚未进入默认包；草稿张量与转换步骤见 docs。
+- 基础包不含 MTP 草稿器；现成的 MTP 包在 Hugging Face 上，转换步骤见 docs。
 
 ## Basalt 3060 12GB (hi)
 
@@ -97,7 +97,7 @@ A turnkey, MIT-licensed fork of the Basalt inference engine for one NVIDIA RTX 3
 
 - 32GB पर 32K प्रीफिल इंजन के RAM गार्ड से टकरा सकता है; 16K स्थिर है। --ram-reserve-mib घटाएँ या --mmap-experts दें।
 - Xeon E5 v3 में AVX-512 नहीं है: CPU एक्सपर्ट पूल AVX2 पर चलता है और 2x3060 संदर्भ से धीमा है।
-- MTP (स्पेकुलेटिव डिकोडिंग) अभी डिफ़ॉल्ट पैक में नहीं है; ड्राफ्टर टेंसर और रेसिपी docs में हैं।
+- बेस पैक में MTP ड्राफ्टर नहीं है; तैयार MTP पैक Hugging Face पर है, और कन्वर्ज़न रेसिपी docs में है।
 
 ## Basalt 3060 12GB (es)
 
@@ -130,7 +130,7 @@ Un fork MIT listo para usar del motor Basalt para una NVIDIA RTX 3060 12GB (Ampe
 
 - El prefill de 32K puede activar el guard de RAM con 32GB; 16K es estable. Baja --ram-reserve-mib o usa --mmap-experts.
 - El Xeon E5 v3 no tiene AVX-512: el pool de expertos en CPU usa AVX2 y es más lento que la referencia 2x3060.
-- MTP (decodificación especulativa) aún no está en el paquete por defecto; los tensores y la receta están en docs.
+- El paquete base no incluye el drafter MTP; el paquete MTP listo está en Hugging Face y la receta de conversión está en docs.
 
 ## Basalt 3060 12GB (ar)
 
@@ -163,7 +163,7 @@ Un fork MIT listo para usar del motor Basalt para una NVIDIA RTX 3060 12GB (Ampe
 
 - قد يُطلق prefill بحجم 32K حماية الذاكرة على 32GB؛ أما 16K فمستقر. خفّض --ram-reserve-mib أو استخدم --mmap-experts.
 - لا يوجد AVX-512 في Xeon E5 v3: يعمل مجمّع الخبراء على AVX2 وهو أبطأ من مرجع 2x3060.
-- MTP (فك تشفير تخميني) ليس في الحزمة الافتراضية بعد؛ التنسورات وطريقة التحويل في docs.
+- الحزمة الأساسية لا تتضمن مدقق MTP؛ الحزمة الجاهزة على Hugging Face ووصفة التحويل في docs.
 
 ## Basalt 3060 12GB (pt)
 
@@ -196,7 +196,7 @@ Fork MIT pronto para usar do motor Basalt para uma NVIDIA RTX 3060 12GB (Ampere,
 
 - Prefill de 32K pode acionar a proteção de RAM com 32GB; 16K é estável. Reduza --ram-reserve-mib ou use --mmap-experts.
 - O Xeon E5 v3 não tem AVX-512: o pool de especialistas na CPU usa AVX2 e é mais lento que a referência 2x3060.
-- MTP (decodificação especulativa) ainda não está no pacote padrão; os tensores e a receita estão em docs.
+- O pacote base não inclui o drafter MTP; o pacote MTP pronto está no Hugging Face e a receita de conversão está em docs.
 
 ## Basalt 3060 12GB (ru)
 
@@ -229,7 +229,7 @@ Fork MIT pronto para usar do motor Basalt para uma NVIDIA RTX 3060 12GB (Ampere,
 
 - Префилл 32K может упереться в RAM-guard на 32 ГБ; 16K работает стабильно. Снизьте --ram-reserve-mib или включите --mmap-experts.
 - На Xeon E5 v3 нет AVX-512: пул экспертов на CPU считает на AVX2 и медленнее эталона на 2x3060.
-- MTP (спекулятивное декодирование) пока не входит в базовый пак; тензоры драфтера и рецепт есть в docs.
+- Базовый пакет не включает MTP-драфтер; готовый MTP-пак есть на Hugging Face, а рецепт конвертации — в docs.
 
 ## Basalt 3060 12GB (ja)
 
@@ -262,7 +262,7 @@ NVIDIA RTX 3060 12GB（Ampere、sm_86）1枚と 32GB メモリ向けの MIT フ�
 
 - 32GB 環境では 32K プリフィルが RAM ガードに掛かることがあります。16K は安定。--ram-reserve-mib を下げるか --mmap-experts を使います。
 - Xeon E5 v3 は AVX-512 非対応のため、CPU の専門家プールは AVX2 で動作し 2x3060 の参考値より遅くなります。
-- MTP（投機的デコード）は既定パックに未収録です。ドラフタのテンソルと手順は docs にあります。
+- ベースパックには MTP ドラフタが含まれません。既成の MTP パックは Hugging Face にあり、変換手順は docs にあります。
 
 ## Basalt 3060 12GB (fr)
 
@@ -295,7 +295,7 @@ Fork MIT prêt à l'emploi du moteur Basalt pour une NVIDIA RTX 3060 12GB (Amper
 
 - Un prefill de 32K peut déclencher la protection RAM avec 32GB ; 16K est stable. Réduisez --ram-reserve-mib ou utilisez --mmap-experts.
 - Pas d'AVX-512 sur Xeon E5 v3 : le pool d'experts CPU tourne en AVX2 et est plus lent que la référence 2x3060.
-- MTP (décodage spéculatif) n'est pas encore dans le pack par défaut ; tenseurs et recette sont dans docs.
+- Le pack de base n'inclut pas le drafter MTP ; le pack MTP prêt est sur Hugging Face et la recette de conversion est dans docs.
 
 ## Basalt 3060 12GB (de)
 
@@ -328,7 +328,7 @@ MIT-Fork der Basalt-Engine für eine NVIDIA RTX 3060 12GB (Ampere, sm_86) mit 32
 
 - 32K-Prefill kann bei 32GB den RAM-Guard auslösen; 16K ist stabil. --ram-reserve-mib senken oder --mmap-experts nutzen.
 - Kein AVX-512 auf Xeon E5 v3: Der CPU-Expertenpool läuft mit AVX2 und ist langsamer als die 2x3060-Referenz.
-- MTP (spekulative Dekodierung) ist noch nicht im Standardpaket; Tensoren und Rezept stehen in docs.
+- Das Basispaket enthält keinen MTP-Drafter; das fertige MTP-Paket gibt es auf Hugging Face, das Konvertierungsrezept steht in docs.
 
 ## Basalt 3060 12GB (id)
 
@@ -361,7 +361,7 @@ Fork MIT Basalt untuk satu NVIDIA RTX 3060 12GB (Ampere, sm_86) dengan 32GB RAM.
 
 - Prefill 32K dapat memicu pengaman RAM pada 32GB; 16K stabil. Turunkan --ram-reserve-mib atau pakai --mmap-experts.
 - Xeon E5 v3 tidak punya AVX-512: kumpulan pakar CPU berjalan di AVX2 dan lebih lambat dari referensi 2x3060.
-- MTP (decoding spekulatif) belum ada di paket bawaan; tensor drafter dan resepnya ada di docs.
+- Paket dasar tidak menyertakan drafter MTP; paket MTP siap pakai ada di Hugging Face dan resep konversinya ada di docs.
 
 ## Basalt 3060 12GB (bn)
 
@@ -394,7 +394,7 @@ Fork MIT Basalt untuk satu NVIDIA RTX 3060 12GB (Ampere, sm_86) dengan 32GB RAM.
 
 - 32GB-এ 32K প্রিফিল ইঞ্জিনের RAM গার্ডে আটকাতে পারে; 16K স্থিতিশীল। --ram-reserve-mib কমান বা --mmap-experts ব্যবহার করুন।
 - Xeon E5 v3-এ AVX-512 নেই: CPU এক্সপার্ট পুল AVX2-তে চলে এবং 2x3060 রেফারেন্সের চেয়ে ধীর।
-- MTP (স্পেকুলেটিভ ডিকোডিং) এখনও ডিফল্ট প্যাকে নেই; ড্রাফটার টেনসর ও রেসিপি docs-এ আছে।
+- বেস প্যাকে MTP ড্রাফটার নেই; রেডিমেড MTP প্যাক Hugging Face-এ আছে এবং কনভার্সন রেসিপি docs-এ আছে।
 
 ## Basalt 3060 12GB (ur)
 
@@ -427,7 +427,7 @@ Fork MIT Basalt untuk satu NVIDIA RTX 3060 12GB (Ampere, sm_86) dengan 32GB RAM.
 
 - 32GB پر 32K پریفِل انجن کے RAM گارڈ سے ٹکرا سکتا ہے؛ 16K مستحکم ہے۔ --ram-reserve-mib کم کریں یا --mmap-experts دیں۔
 - Xeon E5 v3 میں AVX-512 نہیں: CPU ماہر پول AVX2 پر چلتا ہے اور 2x3060 حوالے سے سست ہے۔
-- MTP (تخمینی ڈیکوڈنگ) ابھی ڈیفالٹ پیک میں نہیں؛ ڈرافٹر ٹینسر اور ترکیب docs میں ہیں۔
+- بنیادی پیک میں MTP ڈرافٹر شامل نہیں؛ تیار MTP پیک Hugging Face پر ہے اور کنورژن ترکیب docs میں ہے۔
 
 ## Basalt 3060 12GB (ko)
 
@@ -460,7 +460,7 @@ NVIDIA RTX 3060 12GB(Ampere, sm_86) 한 장과 32GB RAM용 MIT 포크입니다. 
 
 - 32GB에서는 32K 프리필이 RAM 가드에 걸릴 수 있습니다. 16K는 안정적입니다. --ram-reserve-mib를 낮추거나 --mmap-experts를 쓰세요.
 - Xeon E5 v3에는 AVX-512가 없어 CPU 전문가 풀이 AVX2로 돌며 2x3060 기준보다 느립니다.
-- MTP(추측 디코딩)는 아직 기본 팩에 없습니다. 드래프터 텐서와 방법은 docs에 있습니다.
+- 기본 팩에는 MTP 드래프터가 포함되지 않습니다. 완성된 MTP 팩은 Hugging Face에 있고 변환 방법은 docs에 있습니다.
 
 ## Basalt 3060 12GB (tr)
 
@@ -493,7 +493,7 @@ Tek NVIDIA RTX 3060 12GB (Ampere, sm_86) ve 32GB RAM için MIT çatalı. MTP (sp
 
 - 32GB'da 32K prefill motorun RAM korumasına takılabilir; 16K kararlı. --ram-reserve-mib değerini düşürün veya --mmap-experts kullanın.
 - Xeon E5 v3'te AVX-512 yok: CPU uzman havuzu AVX2 ile çalışır ve 2x3060 referansından yavaştır.
-- MTP (spekülatif kod çözme) henüz varsayılan pakette değil; drafter tensörleri ve tarif docs içinde.
+- Temel pakette MTP drafter yok; hazır MTP paketi Hugging Face'te, dönüştürme tarifi docs'ta.
 
 ## Basalt 3060 12GB (vi)
 
@@ -526,4 +526,4 @@ Bản fork MIT của engine Basalt cho một NVIDIA RTX 3060 12GB (Ampere, sm_86
 
 - Prefill 32K có thể chạm chốt RAM trên 32GB; 16K ổn định. Giảm --ram-reserve-mib hoặc dùng --mmap-experts.
 - Xeon E5 v3 không có AVX-512: pool chuyên gia CPU chạy AVX2 và chậm hơn mốc 2x3060.
-- MTP (giải mã suy đoán) chưa có trong gói mặc định; tensor drafter và công thức nằm trong docs.
+- Gói cơ bản không có MTP drafter; gói MTP sẵn có trên Hugging Face và công thức chuyển đổi nằm trong docs.
