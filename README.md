@@ -151,6 +151,7 @@ Setups and "why doesn't mine start" go to
 **Why not 59.3 tok/s like the 2×3060 reference?** That number is a different host (2 cards, 125 GB
 RAM, AVX-512, no MTP). Here one card, a quarter of the RAM and AVX2 — decode is RAM/CPU-bound, not
 VRAM-bound. With MTP this host reaches 56.1 / 83.6 / 61.3 tok/s; without MTP it is 43.9 / 51.9 / 51.5.
+Full side-by-side: [`COMPARISON-1x-vs-2x-3060.md`](COMPARISON-1x-vs-2x-3060.md).
 
 **Is MTP measured?** Yes — on this host, spec 2 gives 56.1 tok/s (conv), 83.6 tok/s (struct) and
 61.3 tok/s (prose). The full spec sweep is in [`BENCHMARKS.md`](BENCHMARKS.md); the base pack ships
