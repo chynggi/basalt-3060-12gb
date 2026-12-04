@@ -80,7 +80,7 @@ LANG = {
         "本分支新增 Windows 原生 MSVC 构建脚本、单卡配置、Qwen4 GGUF 转换器和单卡实测数据。",
         "引擎 0.6.2、CUDA 13.0.48、MSVC 19.44、C++/CUDA、MIT 许可；不含模型权重。",
     ],
-    perf_h="实测结果", perf_caption="数据来自 basalt-bench 引擎计时，--spec 0，kv int8，每项 n=1。",
+    perf_h="实测结果", perf_caption="数据来自 basalt-bench 引擎计时，--spec 0 / --spec 2 (MTP)，kv int8，每项 n=1。",
     req_h="环境要求", req=[
         "Windows 10/11 x64，支持 CUDA 13 的 NVIDIA 驱动（实测 616.92）。",
         "CUDA 13 运行库 cublas64_13.dll 与 cublasLt64_13.dll，以及 VC++ 2015-2022 x64 运行库。",
@@ -152,7 +152,7 @@ LANG = {
         "تضيف هذه النسخة سكربت بناء MSVC أصليًا لويندوز، وإعدادات لبطاقة واحدة، ومحوّل GGUF لـ Qwen4، وأرقامًا مقيسة.",
         "المحرك 0.6.2، CUDA 13.0.48، MSVC 19.44، C++/CUDA، رخصة MIT. لا تُضمَّن أوزان النموذج.",
     ],
-    perf_h="نتائج مقيسة", perf_caption="توقيتات المحرك من basalt-bench، ‏--spec 0، ‏kv int8، ‏n=1 لكل اختبار.",
+    perf_h="نتائج مقيسة", perf_caption="توقيتات المحرك من basalt-bench، ‏--spec 0 / --spec 2 (MTP)، ‏kv int8، ‏n=1 لكل اختبار.",
     req_h="المتطلبات", req=[
         "Windows 10/11 x64 وتعريف NVIDIA يدعم CUDA 13 (المُختبَر: 616.92).",
         "مكتبتا CUDA 13: cublas64_13.dll وcublasLt64_13.dll، مع runtime ‏VC++ 2015-2022 x64.",
@@ -224,7 +224,7 @@ LANG = {
         "このフォークは Windows ネイティブの MSVC ビルド、1枚用設定、Qwen4 GGUF 変換、実測値を追加します。",
         "エンジン 0.6.2、CUDA 13.0.48、MSVC 19.44、C++/CUDA、MIT ライセンス。モデル重みは含みません。",
     ],
-    perf_h="実測結果", perf_caption="basalt-bench のエンジン計測、--spec 0、kv int8、各テスト n=1。",
+    perf_h="実測結果", perf_caption="basalt-bench のエンジン計測、--spec 0 / --spec 2 (MTP)、kv int8、各テスト n=1。",
     req_h="要件", req=[
         "Windows 10/11 x64 と CUDA 13 対応の NVIDIA ドライバ（検証: 616.92）。",
         "CUDA 13 ランタイム DLL（cublas64_13.dll、cublasLt64_13.dll）と VC++ 2015-2022 x64 ランタイム。",
@@ -344,7 +344,7 @@ LANG = {
         "یہ فورک Windows MSVC بلڈ اسکرپٹ، سنگل کارڈ کنفگ، Qwen4 GGUF کنورٹر اور ماپے گئے اعداد شامل کرتا ہے۔",
         "انجن 0.6.2، CUDA 13.0.48، MSVC 19.44، C++/CUDA، MIT لائسنس۔ ماڈل ویٹ شامل نہیں۔",
     ],
-    perf_h="ماپے گئے نتائج", perf_caption="basalt-bench انجن ٹائمنگ، --spec 0، kv int8، فی ٹیسٹ n=1۔",
+    perf_h="ماپے گئے نتائج", perf_caption="basalt-bench انجن ٹائمنگ، --spec 0 / --spec 2 (MTP)، kv int8، فی ٹیسٹ n=1۔",
     req_h="تقاضے", req=[
         "Windows 10/11 x64 اور CUDA 13 کی حمایت کرنے والا NVIDIA ڈرائیور (جانچا گیا: 616.92)۔",
         "CUDA 13 رن ٹائم DLL: cublas64_13.dll اور cublasLt64_13.dll، نیز VC++ 2015-2022 x64 رن ٹائم۔",

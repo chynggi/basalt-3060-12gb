@@ -2,7 +2,7 @@
 
 > 面向单张 NVIDIA RTX 3060 12GB（Ampere，sm_86）与 32GB 内存的开箱即用 MIT 分支。启用 MTP（spec 2）后在 Windows 上最高 83.6 tok/s（struct）/ 56.1 tok/s（对话），0% 从 SSD 读取。
 
-**实测结果** — 数据来自 basalt-bench 引擎计时，--spec 0，kv int8，每项 n=1。
+**实测结果** — 数据来自 basalt-bench 引擎计时，--spec 0 / --spec 2 (MTP)，kv int8，每项 n=1。
 
 | test | tok/s | note |
 | --- | ---: | --- |

@@ -2,7 +2,7 @@
 
 > ایک NVIDIA RTX 3060 12GB (Ampere، sm_86) اور 32GB RAM کے لیے MIT فورک۔ MTP (spec 2) کے ساتھ Windows پر 83.6 tok/s (struct) / 56.1 tok/s (conv) تک؛ 0% SSD سے پڑھا جاتا ہے۔
 
-**ماپے گئے نتائج** — basalt-bench انجن ٹائمنگ، --spec 0، kv int8، فی ٹیسٹ n=1۔
+**ماپے گئے نتائج** — basalt-bench انجن ٹائمنگ، --spec 0 / --spec 2 (MTP)، kv int8، فی ٹیسٹ n=1۔
 
 | test | tok/s | note |
 | --- | ---: | --- |

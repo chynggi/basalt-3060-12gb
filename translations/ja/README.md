@@ -2,7 +2,7 @@
 
 > NVIDIA RTX 3060 12GB（Ampere、sm_86）1枚と 32GB メモリ向けの MIT フォークです。MTP（spec 2）で Windows 上 Qwen4-35B-A3B Q4_K_M を最大 83.6 tok/s（struct）/ 56.1 tok/s（conv）で実行し、SSD からの読み取りは 0% です。
 
-**実測結果** — basalt-bench のエンジン計測、--spec 0、kv int8、各テスト n=1。
+**実測結果** — basalt-bench のエンジン計測、--spec 0 / --spec 2 (MTP)、kv int8、各テスト n=1。
 
 | test | tok/s | note |
 | --- | ---: | --- |

@@ -2,7 +2,7 @@
 
 > نسخة MIT من محرك Basalt لبطاقة NVIDIA RTX 3060 12GB (Ampere، sm_86) مع 32GB ذاكرة. مع MTP (spec 2) تصل إلى 83.6 tok/s (struct) / 56.1 tok/s (conv) على Windows؛ 0% قراءة من SSD.
 
-**نتائج مقيسة** — توقيتات المحرك من basalt-bench، ‏--spec 0، ‏kv int8، ‏n=1 لكل اختبار.
+**نتائج مقيسة** — توقيتات المحرك من basalt-bench، ‏--spec 0 / --spec 2 (MTP)، ‏kv int8، ‏n=1 لكل اختبار.
 
 | test | tok/s | note |
 | --- | ---: | --- |
