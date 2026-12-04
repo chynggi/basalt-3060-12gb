@@ -8,7 +8,7 @@ Baseline without MTP: 43.9 / 51.9 / 51.5 tok/s.
 
 ![RTX 3060 12 GB test bench](assets/rtx3060-12gb.jpg)
 
-*Test bench: RTX 3060 12 GB (sm_86, 170 W), Xeon E5-2673 v3, 32 GB DDR4, Windows 10.*
+*Test bench: ASUS GeForce RTX 3060 12 GB (sm_86, 170 W), Xeon E5-2673 v3, 32 GB DDR4, Windows 10.*
 
 - **Engine:** Basalt 0.6.2, self-built with MSVC 19.44 and CUDA 13.0.48 for `sm_86`.
 - **Model:** `Qwen4-35B-A3B` `UD-Q4_K_M` → `.basalt`, 33.37 GiB, 12 sections.
@@ -180,6 +180,11 @@ English is canonical. Landing pages in the languages with 80M+ speakers:
   `sm86-rtx3060` — MIT.
 - This fork: MIT, same copyright notices (`LICENSE`, `THIRD_PARTY_LICENSES`).
 - Qwen4 weights are **not** included; they follow the Qwen community license.
+
+## Star this fork
+
+If this saved you a day of build/convert/debug, a star helps other 12 GB owners find it. The most
+useful contribution is a bench report from a different GPU — see [`bench-reports/`](bench-reports/README.md).
 
 ## Cite as
 
