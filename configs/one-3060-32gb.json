@@ -1,0 +1,19 @@
+{
+  "version": 2,
+  "models": [
+    {
+      "model": "../models/Qwen4-35B-A3B-UD-Q4_K_M.basalt",
+      "gpu": "0",
+      "max-context": 32768,
+      "kv": "int8"
+    }
+  ],
+  "engine": {
+    "vram-reserve-mib": 700,
+    "ram-reserve-mib": 512,
+    "expert-cache": "auto",
+    "prefill": 8192,
+    "spec": 0
+  },
+  "server": { "host": "127.0.0.1", "port": 8080 }
+}

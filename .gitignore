@@ -1,0 +1,13 @@
+build/
+.venv/
+bin/
+models/
+*.basalt
+*.gguf
+*.log
+benchlogs/
+benchlogs_mtp/
+__pycache__/
+*.pyc
+.vs/
+CMakeUserPresets.json
