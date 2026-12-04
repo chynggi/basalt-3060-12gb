@@ -140,8 +140,9 @@ Real machines, real numbers — one row per GPU/RAM/spec combination:
 [`bench-reports/`](bench-reports/README.md). Add yours with the
 [Bench report form](https://github.com/ildargiv/basalt-3060-12gb/issues/new?template=bench-report.yml)
 — the results live in the pinned [Bench matrix #1](https://github.com/ildargiv/basalt-3060-12gb/issues/1).
-Setups and "why doesn't mine start" go to
-[Discussions → Show and tell](https://github.com/ildargiv/basalt-3060-12gb/discussions/categories/show-and-tell).
+Quick posts also work in [Discussions → Bench results](https://github.com/ildargiv/basalt-3060-12gb/discussions/categories/bench-results);
+setups and "why doesn't mine start" go to
+[Discussions → Show your setup](https://github.com/ildargiv/basalt-3060-12gb/discussions/categories/show-your-setup).
 
 ## FAQ
 
