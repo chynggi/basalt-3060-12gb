@@ -41,71 +41,124 @@
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header>
-  <a class="brand" href="../">Basalt <span>3060 12GB</span></a>
-  <nav aria-label="Language">
-    <ul><li><a href="../">English</a></li><li><a href="../zh-Hans/">简体中文</a></li><li><a href="../hi/">हिन्दी</a></li><li><a href="../es/">Español</a></li><li><a href="../ar/">العربية</a></li><li><a href="./" aria-current="page">Português</a></li><li><a href="../ru/">Русский</a></li><li><a href="../ja/">日本語</a></li><li><a href="../fr/">Français</a></li><li><a href="../de/">Deutsch</a></li><li><a href="../id/">Bahasa Indonesia</a></li><li><a href="../bn/">বাংলা</a></li><li><a href="../ur/">اردو</a></li><li><a href="../ko/">한국어</a></li><li><a href="../tr/">Türkçe</a></li><li><a href="../vi/">Tiếng Việt</a></li></ul>
-  </nav>
+  <div class="wrap head">
+    <a class="brand" href="../">Basalt <span>3060 12GB</span></a>
+    <nav aria-label="Language">
+      <ul><li><a href="../">English</a></li><li><a href="../zh-Hans/">简体中文</a></li><li><a href="../hi/">हिन्दी</a></li><li><a href="../es/">Español</a></li><li><a href="../ar/">العربية</a></li><li><a href="./" aria-current="page">Português</a></li><li><a href="../ru/">Русский</a></li><li><a href="../ja/">日本語</a></li><li><a href="../fr/">Français</a></li><li><a href="../de/">Deutsch</a></li><li><a href="../id/">Bahasa Indonesia</a></li><li><a href="../bn/">বাংলা</a></li><li><a href="../ur/">اردو</a></li><li><a href="../ko/">한국어</a></li><li><a href="../tr/">Türkçe</a></li><li><a href="../vi/">Tiếng Việt</a></li></ul>
+    </nav>
+  </div>
 </header>
 <main id="main">
-  <h1>Basalt 3060 12GB</h1>
-  <p class="lead">Um fork pronto para usar, com licença MIT, do motor Basalt para uma NVIDIA RTX 3060 12GB (Ampere, sm_86) com 32GB de RAM. Roda Qwen4-35B-A3B Q4_K_M a 44-52 tok/s no Windows: 39% dos especialistas na VRAM e 0% lidos do SSD.</p>
+  <div class="wrap">
+    <div class="hero">
+      <p class="eyebrow">MIT &middot; Basalt 0.6.2 &middot; sm_86 &middot; Windows</p>
+      <h1>Basalt 3060 12GB</h1>
+      <p class="lead">Um fork pronto para usar, com licença MIT, do motor Basalt para uma NVIDIA RTX 3060 12GB (Ampere, sm_86) com 32GB de RAM. Roda Qwen4-35B-A3B Q4_K_M a 44-52 tok/s no Windows: 39% dos especialistas na VRAM e 0% lidos do SSD.</p>
+      <p class="cta">
+        <a class="btn primary" href="https://github.com/ildargiv/basalt-3060-12gb">GitHub</a>
+        <a class="btn" href="https://github.com/ildargiv/basalt-3060-12gb/releases/tag/v0.6.2-sm86-win64">Release v0.6.2</a>
+        <a class="btn ghost" href="https://github.com/ildargiv/basalt-3060-12gb/blob/main/docs/3060-12gb-windows.md">Docs</a>
+      </p>
+      <ul class="stats">
+        <li class="stat"><b>43.9</b><small>conv &middot; tok/s</small></li>
+        <li class="stat"><b>51.9</b><small>struct &middot; tok/s</small></li>
+        <li class="stat"><b>2,165</b><small>prefill 16K &middot; tok/s</small></li>
+        <li class="stat"><b>39%</b><small>especialistas na VRAM</small></li>
+      </ul>
+    </div>
 
-  <section id="what">
-    <h2>O que é</h2>
-    <ul>
+    <section id="what">
+      <h2>O que é</h2>
+      <ul class="cards">
     <li>O port para sm_86 vem de giocom/basalt-3060X2 (branch sm86-rtx3060, commit 6b354c3), validado lá em 2x RTX 3060 + 125GB de RAM.</li>
     <li>Este fork adiciona script de build MSVC nativo para Windows, configs de uma placa, conversor GGUF do Qwen4 e números medidos.</li>
     <li>Motor 0.6.2, CUDA 13.0.48, MSVC 19.44, C++/CUDA, licença MIT. Não inclui pesos do modelo.</li>
-    </ul>
-  </section>
+      </ul>
+    </section>
 
-  <section id="numbers">
-    <h2>Resultados medidos</h2>
-    <table>
-      <caption>Tempos do motor com basalt-bench, --spec 0, kv int8, n=1 por teste.</caption>
-      <thead><tr><th scope="col">test</th><th scope="col">tok/s</th><th scope="col">note</th></tr></thead>
-      <tbody>
+    <section id="numbers">
+      <h2>Resultados medidos</h2>
+      <div class="tablewrap">
+        <table>
+          <caption>Tempos do motor com basalt-bench, --spec 0, kv int8, n=1 por teste.</caption>
+          <thead><tr><th scope="col">test</th><th scope="col">tok/s</th><th scope="col">note</th></tr></thead>
+          <tbody>
       <tr><td>conv</td><td>43.9</td><td>1,048 tokens</td></tr>
       <tr><td>struct</td><td>51.9</td><td>7,230 tokens</td></tr>
       <tr><td>prose</td><td>51.5</td><td>1,200 tokens</td></tr>
       <tr><td>prefill 4096</td><td>1,177 / 1,093</td><td>engine / wall</td></tr>
       <tr><td>prefill 16384</td><td>2,165 / 1,920</td><td>engine / wall</td></tr>
-      </tbody>
-    </table>
-  </section>
+          </tbody>
+        </table>
+      </div>
+    </section>
 
-  <section id="requirements">
-    <h2>Requisitos</h2>
-    <ul>
+    <section id="quick">
+      <h2>Início rápido</h2>
+      <pre><code>scripts\build-windows.ps1
+scripts\convert-qwen4.ps1 -Gguf Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf -Out models\Qwen4-35B-A3B-UD-Q4_K_M.basalt
+bin\basalt.exe serve --config configs\one-3060-32gb.json
+bin\basalt-bench.exe --model models\Qwen4-35B-A3B-UD-Q4_K_M.basalt -t conv,struct,prose --spec 0 --kv int8</code></pre>
+    </section>
+
+    <section id="requirements">
+      <h2>Requisitos</h2>
+      <ul>
     <li>Windows 10/11 x64 com driver NVIDIA compatível com CUDA 13 (testado: 616.92).</li>
     <li>DLLs de runtime CUDA 13: cublas64_13.dll e cublasLt64_13.dll, além do runtime VC++ 2015-2022 x64.</li>
     <li>32GB de RAM é o mínimo testado para Qwen4-35B-A3B Q4 com este fork.</li>
-    </ul>
-  </section>
+      </ul>
+    </section>
 
-  <section id="limits">
-    <h2>Limites conhecidos</h2>
-    <ul>
+    <section id="limits">
+      <h2>Limites conhecidos</h2>
+      <ul class="callout">
     <li>Prefill de 32K pode acionar a proteção de RAM com 32GB; 16K é estável. Reduza --ram-reserve-mib ou use --mmap-experts.</li>
     <li>O Xeon E5 v3 não tem AVX-512: o pool de especialistas na CPU usa AVX2 e é mais lento que a referência 2x3060.</li>
     <li>MTP (decodificação especulativa) ainda não está no pacote padrão; os tensores e a receita estão em docs.</li>
-    </ul>
-  </section>
+      </ul>
+    </section>
 
-  <section id="links">
-    <h2>Links</h2>
-    <ul class="links">
+    <section id="links">
+      <h2>Links</h2>
+      <ul class="links">
     <li><a href="https://github.com/ildargiv/basalt-3060-12gb">GitHub: ildargiv/basalt-3060-12gb</a></li>
     <li><a href="https://github.com/ildargiv/basalt-3060-12gb/releases/tag/v0.6.2-sm86-win64">Windows x64 release v0.6.2-sm86-win64</a></li>
     <li><a href="https://github.com/ildargiv/rtx3060-strata-tuning">Benchmark flight log (raw data)</a></li>
     <li><a href="https://github.com/ildargiv/basalt-3060-12gb/blob/main/docs/3060-12gb-windows.md">Build guide: docs/3060-12gb-windows.md</a></li>
     <li><a href="https://github.com/ildargiv/basalt-3060-12gb/blob/main/BENCHMARKS.md">Benchmarks: BENCHMARKS.md</a></li>
     <li><a href="https://ildargiv.github.io/basalt-3060-12gb/llms.txt">llms.txt for AI agents</a></li>
-    </ul>
-  </section>
+      </ul>
+    </section>
+
+    <section id="languages">
+      <h2>Languages</h2>
+      <ul class="langs">
+      <li><a href="../">English</a></li>
+      <li><a href="../zh-Hans/">简体中文</a></li>
+      <li><a href="../hi/">हिन्दी</a></li>
+      <li><a href="../es/">Español</a></li>
+      <li><a href="../ar/">العربية</a></li>
+      <li><a href="./" aria-current="page">Português</a></li>
+      <li><a href="../ru/">Русский</a></li>
+      <li><a href="../ja/">日本語</a></li>
+      <li><a href="../fr/">Français</a></li>
+      <li><a href="../de/">Deutsch</a></li>
+      <li><a href="../id/">Bahasa Indonesia</a></li>
+      <li><a href="../bn/">বাংলা</a></li>
+      <li><a href="../ur/">اردو</a></li>
+      <li><a href="../ko/">한국어</a></li>
+      <li><a href="../tr/">Türkçe</a></li>
+      <li><a href="../vi/">Tiếng Việt</a></li>
+      </ul>
+    </section>
+  </div>
 </main>
 <footer>
-  <p>A versão canônica desta página é a em inglês. &middot; MIT &middot; 2026-12-04 &middot; <a href="https://github.com/ildargiv/basalt-3060-12gb">github.com/ildargiv/basalt-3060-12gb</a></p>
+  <div class="wrap">
+    <p>A versão canônica desta página é a em inglês.</p>
+    <p>MIT &middot; 2026-12-04 &middot; <a href="https://github.com/ildargiv/basalt-3060-12gb">github.com/ildargiv/basalt-3060-12gb</a></p>
+  </div>
 </footer>
 </body>
 </html>

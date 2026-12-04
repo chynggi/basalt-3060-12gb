@@ -431,38 +431,92 @@ LANG = {
 
 ORDER = ["en", "zh-Hans", "hi", "es", "ar", "pt", "ru", "ja", "fr", "de", "id", "bn", "ur", "ko", "tr", "vi"]
 
+STAT_VRAM = {
+    "en": "experts in VRAM", "zh-Hans": "专家在 VRAM", "hi": "एक्सपर्ट VRAM में",
+    "es": "expertos en VRAM", "ar": "خبراء في VRAM", "pt": "especialistas na VRAM",
+    "ru": "экспертов в VRAM", "ja": "専門家が VRAM に", "fr": "experts en VRAM",
+    "de": "Experten in VRAM", "id": "pakar di VRAM", "bn": "এক্সপার্ট VRAM-এ",
+    "ur": "ماہرین VRAM میں", "ko": "전문가 VRAM", "tr": "uzman VRAM'de",
+    "vi": "chuyên gia trong VRAM",
+}
+
+QUICK_H = {
+    "en": "Quick start", "zh-Hans": "快速开始", "hi": "त्वरित शुरुआत",
+    "es": "Inicio rápido", "ar": "بدء سريع", "pt": "Início rápido",
+    "ru": "Быстрый старт", "ja": "クイックスタート", "fr": "Démarrage rapide",
+    "de": "Schnellstart", "id": "Mulai cepat", "bn": "দ্রুত শুরু",
+    "ur": "فوری آغاز", "ko": "빠른 시작", "tr": "Hızlı başlangıç",
+    "vi": "Bắt đầu nhanh",
+}
+
 CSS = """\
-:root{--bg:#0b0d10;--fg:#e8eaed;--mut:#9aa4b2;--line:#222834;--acc:#7cc4ff;--card:#12161c}
-@media (prefers-color-scheme:light){:root{--bg:#fbfcfd;--fg:#14181d;--mut:#5b6675;--line:#dfe4ea;--acc:#0b63b8;--card:#fff}}
+:root{--bg:#0a0c10;--bg2:#0f1319;--fg:#e9edf2;--mut:#98a3b3;--line:#232a36;--acc:#7cc4ff;--acc2:#9dffb0;--card:#11161e;--card2:#151b24;--warn:#ffd27c}
+@media (prefers-color-scheme:light){:root{--bg:#f7f9fc;--bg2:#eef3f9;--fg:#11161d;--mut:#596474;--line:#dde4ee;--acc:#0a5fb4;--acc2:#0a7a3d;--card:#fff;--card2:#f4f7fb;--warn:#8a5a00}}
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
-body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",Arial,sans-serif}
-.skip{position:absolute;left:-9999px}
-.skip:focus{left:1rem;top:1rem;background:var(--acc);color:#000;padding:.5rem .8rem;border-radius:6px;z-index:9}
-header,main,footer{max-width:60rem;margin:0 auto;padding:0 1.1rem}
-header{display:flex;flex-wrap:wrap;gap:.6rem 1rem;align-items:center;justify-content:space-between;padding-top:1.1rem;padding-bottom:1.1rem;border-bottom:1px solid var(--line)}
-.brand{font-weight:700;text-decoration:none;color:var(--fg)}
-.brand span{color:var(--acc)}
-nav ul{list-style:none;display:flex;flex-wrap:wrap;gap:.35rem;margin:0;padding:0}
-nav a{color:var(--mut);text-decoration:none;font-size:.9rem;padding:.2rem .45rem;border-radius:5px}
-nav a:hover,nav a:focus{color:var(--fg);background:var(--card)}
-nav a[aria-current=page]{color:var(--acc);background:var(--card)}
-main{padding-top:2rem;padding-bottom:2rem}
-h1{font-size:2rem;line-height:1.2;margin:0 0 .6rem}
-.lead{font-size:1.12rem;color:var(--fg);max-width:46rem}
-h2{font-size:1.15rem;margin:2.2rem 0 .7rem;letter-spacing:.01em}
-ul{padding-left:1.15rem}
-li{margin:.35rem 0}
-table{border-collapse:collapse;width:100%;max-width:34rem;margin:.4rem 0}
-caption{text-align:left;color:var(--mut);font-size:.9rem;padding-bottom:.4rem}
-th,td{text-align:left;padding:.45rem .6rem;border-bottom:1px solid var(--line)}
-td:last-child,th:last-child{text-align:right;font-variant-numeric:tabular-nums}
-.note{color:var(--mut);font-size:.9rem}
-.links{list-style:none;padding:0}
-.links li{margin:.5rem 0}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.65 system-ui,-apple-system,"Segoe UI",Roboto,"Noto Sans",Arial,sans-serif}
+body::before{content:"";position:fixed;inset:0 0 auto 0;height:420px;background:radial-gradient(60% 100% at 50% 0,color-mix(in srgb,var(--acc) 16%,transparent),transparent 70%);pointer-events:none;z-index:-1}
 a{color:var(--acc)}
-footer{border-top:1px solid var(--line);padding-top:1.1rem;padding-bottom:2rem;color:var(--mut);font-size:.9rem}
-code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.92em;background:var(--card);padding:.1rem .3rem;border-radius:4px}
+a:hover{text-decoration-thickness:2px}
+.skip{position:absolute;left:-9999px}
+.skip:focus{left:1rem;top:1rem;background:var(--acc);color:#000;padding:.5rem .8rem;border-radius:8px;z-index:9}
+.wrap{max-width:66rem;margin:0 auto;padding:0 1.2rem}
+header{position:sticky;top:0;z-index:5;background:color-mix(in srgb,var(--bg) 82%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.head{display:flex;flex-wrap:wrap;gap:.5rem 1.2rem;align-items:center;justify-content:space-between;padding:.7rem 0}
+.brand{font-weight:750;text-decoration:none;color:var(--fg);letter-spacing:-.01em;font-size:1.05rem}
+.brand span{color:var(--acc)}
+nav ul{list-style:none;display:flex;flex-wrap:wrap;gap:.15rem;margin:0;padding:0}
+nav a{color:var(--mut);text-decoration:none;font-size:.82rem;padding:.22rem .42rem;border-radius:6px;white-space:nowrap}
+nav a:hover,nav a:focus{color:var(--fg);background:var(--card2)}
+nav a[aria-current=page]{color:var(--acc);background:var(--card2);box-shadow:inset 0 0 0 1px var(--line)}
+main{padding:2.4rem 0 1rem}
+.hero{padding:1.4rem 0 1rem;max-width:52rem}
+.eyebrow{display:inline-flex;gap:.5rem;align-items:center;font:600 .76rem/1 ui-monospace,SFMono-Regular,Consolas,monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--acc);background:var(--card2);border:1px solid var(--line);border-radius:999px;padding:.42rem .8rem;margin-bottom:1rem}
+h1{font-size:clamp(2rem,5vw,3.2rem);line-height:1.06;letter-spacing:-.025em;margin:0 0 .7rem}
+h1 em{font-style:normal;background:linear-gradient(92deg,var(--acc),var(--acc2));-webkit-background-clip:text;background-clip:text;color:transparent}
+.lead{font-size:1.12rem;color:var(--fg);max-width:44rem;margin:0 0 1.3rem}
+.cta{display:flex;flex-wrap:wrap;gap:.55rem;margin:0 0 1.9rem}
+.btn{display:inline-flex;align-items:center;gap:.45rem;text-decoration:none;font-weight:600;font-size:.92rem;padding:.62rem 1rem;border-radius:10px;border:1px solid var(--line);color:var(--fg);background:var(--card2);transition:transform .12s ease,border-color .12s ease}
+.btn:hover{transform:translateY(-1px);border-color:var(--acc)}
+.btn.primary{background:linear-gradient(180deg,var(--acc),color-mix(in srgb,var(--acc) 72%,#000));color:#04121d;border-color:transparent}
+.btn.ghost{background:transparent}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(9.5rem,1fr));gap:.7rem;margin:0 0 2.4rem;padding:0;list-style:none}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:.85rem .95rem}
+.stat b{display:block;font-size:1.65rem;line-height:1.1;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.stat small{display:block;color:var(--mut);font-size:.76rem;margin-top:.25rem;line-height:1.3}
+section{padding:1.4rem 0;border-top:1px solid var(--line)}
+h2{font-size:1.05rem;letter-spacing:.02em;text-transform:uppercase;color:var(--mut);margin:0 0 .9rem;font-weight:700}
+h2::before{content:"";display:inline-block;width:.5rem;height:.5rem;border-radius:2px;background:var(--acc);margin-right:.55rem;vertical-align:middle}
+ul{padding-left:1.15rem}
+li{margin:.4rem 0}
+.cards{list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(15rem,1fr));gap:.7rem;margin:0}
+.cards li{margin:0;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:.85rem 1rem;font-size:.95rem}
+.tablewrap{overflow-x:auto;border:1px solid var(--line);border-radius:14px;background:var(--card)}
+table{border-collapse:collapse;width:100%;min-width:30rem;margin:0}
+caption{text-align:left;color:var(--mut);font-size:.85rem;padding:.75rem .9rem .1rem}
+th,td{text-align:left;padding:.6rem .9rem;border-bottom:1px solid var(--line)}
+tbody tr:last-child td{border-bottom:0}
+thead th{font-size:.75rem;text-transform:uppercase;letter-spacing:.06em;color:var(--mut)}
+td:nth-child(2),th:nth-child(2){text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
+td:nth-child(3),th:nth-child(3){text-align:right;color:var(--mut);font-size:.88rem}
+pre{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:1rem 1.1rem;overflow-x:auto;margin:0}
+pre code{background:none;padding:0;font-size:.86rem;line-height:1.7;color:var(--fg)}
+code{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:.9em;background:var(--card2);padding:.12rem .34rem;border-radius:5px}
+.callout{background:color-mix(in srgb,var(--warn) 9%,var(--card));border:1px solid color-mix(in srgb,var(--warn) 32%,var(--line));border-radius:14px;padding:.2rem 1rem .9rem;margin:0}
+.callout li{margin:.45rem 0}
+details{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:.7rem .95rem;margin:.5rem 0}
+details summary{cursor:pointer;font-weight:600}
+details p{color:var(--mut);margin:.6rem 0 .1rem}
+.links{list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(16rem,1fr));gap:.6rem;margin:0}
+.links li{margin:0}
+.links a{display:block;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:.8rem .95rem;text-decoration:none;font-size:.92rem;transition:border-color .12s ease,transform .12s ease}
+.links a:hover{border-color:var(--acc);transform:translateY(-1px)}
+.langs{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:.4rem;margin:0}
+.langs a{display:inline-block;font-size:.86rem;text-decoration:none;color:var(--fg);background:var(--card2);border:1px solid var(--line);border-radius:999px;padding:.3rem .72rem}
+.langs a:hover{border-color:var(--acc)}
+footer{border-top:1px solid var(--line);margin-top:1.6rem;padding:1.4rem 0 2.4rem;color:var(--mut);font-size:.88rem}
+footer p{margin:.3rem 0}
+@media (max-width:640px){main{padding-top:1.4rem}.stats{grid-template-columns:repeat(2,1fr)}.cta .btn{flex:1 1 auto;justify-content:center}}
 @media (prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
 """
 
@@ -511,6 +565,15 @@ def page(code):
         ('llms.txt for AI agents', BASE + '/llms.txt'),
     ]
     links_html = "\n".join('    <li><a href="%s">%s</a></li>' % (e(u), e(t)) for t, u in links)
+
+    langs_html = "\n".join(
+        '      <li><a href="%s"%s>%s</a></li>' % (
+            ("/" if c == "en" else "/%s/" % c) if is_en else (("../" if c == "en" else "../%s/" % c) if c != code else "./"),
+            ' aria-current="page"' if c == code else "",
+            e(LANG[c]["name"]),
+        )
+        for c in ORDER
+    )
 
     faq_html = ""
     if is_en:
@@ -600,56 +663,94 @@ def page(code):
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header>
-  <a class="brand" href="%(home)s">Basalt <span>3060 12GB</span></a>
-  <nav aria-label="Language">
-    <ul>%(switcher)s</ul>
-  </nav>
+  <div class="wrap head">
+    <a class="brand" href="%(home)s">Basalt <span>3060 12GB</span></a>
+    <nav aria-label="Language">
+      <ul>%(switcher)s</ul>
+    </nav>
+  </div>
 </header>
 <main id="main">
-  <h1>%(h1)s</h1>
-  <p class="lead">%(lead)s</p>
+  <div class="wrap">
+    <div class="hero">
+      <p class="eyebrow">MIT &middot; Basalt 0.6.2 &middot; sm_86 &middot; Windows</p>
+      <h1>%(h1)s</h1>
+      <p class="lead">%(lead)s</p>
+      <p class="cta">
+        <a class="btn primary" href="%(repo)s">GitHub</a>
+        <a class="btn" href="%(release)s">Release v0.6.2</a>
+        <a class="btn ghost" href="%(docs)s">Docs</a>
+      </p>
+      <ul class="stats">
+        <li class="stat"><b>43.9</b><small>conv &middot; tok/s</small></li>
+        <li class="stat"><b>51.9</b><small>struct &middot; tok/s</small></li>
+        <li class="stat"><b>2,165</b><small>prefill 16K &middot; tok/s</small></li>
+        <li class="stat"><b>39%%</b><small>%(stat_vram)s</small></li>
+      </ul>
+    </div>
 
-  <section id="what">
-    <h2>%(what_h)s</h2>
-    <ul>
+    <section id="what">
+      <h2>%(what_h)s</h2>
+      <ul class="cards">
 %(what)s
-    </ul>
-  </section>
+      </ul>
+    </section>
 
-  <section id="numbers">
-    <h2>%(perf_h)s</h2>
-    <table>
-      <caption>%(perf_caption)s</caption>
-      <thead><tr><th scope="col">test</th><th scope="col">tok/s</th><th scope="col">note</th></tr></thead>
-      <tbody>
+    <section id="numbers">
+      <h2>%(perf_h)s</h2>
+      <div class="tablewrap">
+        <table>
+          <caption>%(perf_caption)s</caption>
+          <thead><tr><th scope="col">test</th><th scope="col">tok/s</th><th scope="col">note</th></tr></thead>
+          <tbody>
 %(rows)s
-      </tbody>
-    </table>
-  </section>
+          </tbody>
+        </table>
+      </div>
+    </section>
 
-  <section id="requirements">
-    <h2>%(req_h)s</h2>
-    <ul>
+    <section id="quick">
+      <h2>%(quick_h)s</h2>
+      <pre><code>scripts\\build-windows.ps1
+scripts\\convert-qwen4.ps1 -Gguf Qwen4-35B-A3B-UD-Q4_K_M-00001-of-00002.gguf -Out models\\Qwen4-35B-A3B-UD-Q4_K_M.basalt
+bin\\basalt.exe serve --config configs\\one-3060-32gb.json
+bin\\basalt-bench.exe --model models\\Qwen4-35B-A3B-UD-Q4_K_M.basalt -t conv,struct,prose --spec 0 --kv int8</code></pre>
+    </section>
+
+    <section id="requirements">
+      <h2>%(req_h)s</h2>
+      <ul>
 %(req)s
-    </ul>
-  </section>
+      </ul>
+    </section>
 
-  <section id="limits">
-    <h2>%(lim_h)s</h2>
-    <ul>
+    <section id="limits">
+      <h2>%(lim_h)s</h2>
+      <ul class="callout">
 %(lim)s
-    </ul>
-  </section>%(faq)s
+      </ul>
+    </section>%(faq)s
 
-  <section id="links">
-    <h2>%(links_h)s</h2>
-    <ul class="links">
+    <section id="links">
+      <h2>%(links_h)s</h2>
+      <ul class="links">
 %(links)s
-    </ul>
-  </section>
+      </ul>
+    </section>
+
+    <section id="languages">
+      <h2>Languages</h2>
+      <ul class="langs">
+%(langs)s
+      </ul>
+    </section>
+  </div>
 </main>
 <footer>
-  <p>%(canon)s &middot; MIT &middot; 2026-12-04 &middot; <a href="%(repo)s">github.com/ildargiv/basalt-3060-12gb</a></p>
+  <div class="wrap">
+    <p>%(canon)s</p>
+    <p>MIT &middot; 2026-12-04 &middot; <a href="%(repo)s">github.com/ildargiv/basalt-3060-12gb</a></p>
+  </div>
 </footer>
 </body>
 </html>
@@ -660,7 +761,9 @@ def page(code):
         what_h=e(d["what_h"]), what=ul(d["what"]), perf_h=e(d["perf_h"]),
         perf_caption=e(d["perf_caption"]), rows=rows, req_h=e(d["req_h"]), req=ul(d["req"]),
         lim_h=e(d["lim_h"]), lim=ul(d["lim"]), faq=faq_html, links_h=e(d["links_h"]),
-        links=links_html, canon=e(d["canon"]), repo=e(REPO),
+        links=links_html, canon=e(d["canon"]), repo=e(REPO), release=e(RELEASE),
+        docs=e(REPO + "/blob/main/docs/3060-12gb-windows.md"),
+        stat_vram=e(STAT_VRAM[code]), quick_h=e(QUICK_H[code]), langs=langs_html,
     )
 
 
@@ -804,6 +907,8 @@ def main():
 <link rel="stylesheet" href="/basalt-3060-12gb/assets/style.css"></head>
 <body><main><h1>404</h1><p>This page does not exist. <a href="/basalt-3060-12gb/">Go to the home page</a>.</p></main></body></html>
 """)
+    with open(os.path.join(SITE, ".nojekyll"), "w", encoding="utf-8") as f:
+        f.write("")
 
     print("site: %d pages, %d languages" % (len(ORDER), len(ORDER)))
     print("translations: %s" % ", ".join(c for c in ORDER if c != "en"))
