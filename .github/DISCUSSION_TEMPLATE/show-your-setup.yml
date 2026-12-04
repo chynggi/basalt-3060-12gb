@@ -1,0 +1,44 @@
+title: "[Setup] My 3060/12GB build"
+labels: ["setup"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Show your working setup. Useful for others with similar hardware (3060/3060 Ti/3070, 32-64 GB RAM, Windows/Linux).
+
+  - type: textarea
+    id: setup
+    attributes:
+      label: Hardware + OS
+      placeholder: |
+        GPU: RTX 3060 12GB
+        CPU: ...
+        RAM: 32 GB
+        OS: Windows 11
+        Storage: NVMe / SATA SSD
+    validations:
+      required: true
+
+  - type: textarea
+    id: what_works
+    attributes:
+      label: What works
+      placeholder: "Qwen4-35B-A3B Q4_K_M, spec 2, 16k context stable, ~55 tok/s conv"
+    validations:
+      required: true
+
+  - type: textarea
+    id: quirks
+    attributes:
+      label: Quirks / fixes
+      description: DLL issues, RAM guard, driver notes, build flags, etc.
+    validations:
+      required: false
+
+  - type: textarea
+    id: photos
+    attributes:
+      label: Screenshot / photo (optional)
+      description: Terminal bench, task manager, nvidia-smi — anything that helps others.
+    validations:
+      required: false

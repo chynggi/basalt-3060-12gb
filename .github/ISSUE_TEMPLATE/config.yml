@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Bench results (Discussion)
+    url: https://github.com/ildargiv/basalt-3060-12gb/discussions/categories/bench-results
+    about: Post your GPU/RAM numbers in the Bench results discussion category.
+  - name: Upstream engine (jesdga95/basalt)
+    url: https://github.com/jesdga95/basalt
+    about: Engine bugs/features that are not specific to this sm_86 Windows fork.

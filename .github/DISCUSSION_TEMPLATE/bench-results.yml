@@ -1,0 +1,133 @@
+title: "[Bench] GPU / CPU / RAM — your tok/s"
+labels: ["bench-report"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Post your measured numbers for this fork (or a comparable Basalt sm_86 build).
+        One run is fine — just mark it honestly. Raw `basalt-bench` output is ideal.
+
+  - type: input
+    id: gpu
+    attributes:
+      label: GPU
+      description: Exact model and VRAM
+      placeholder: "RTX 3060 12GB (sm_86, 170W)"
+    validations:
+      required: true
+
+  - type: input
+    id: cpu
+    attributes:
+      label: CPU
+      placeholder: "Xeon E5-2673 v3 / Ryzen 5 5600 / ..."
+    validations:
+      required: true
+
+  - type: input
+    id: ram
+    attributes:
+      label: System RAM
+      placeholder: "32 GB DDR4"
+    validations:
+      required: true
+
+  - type: input
+    id: os
+    attributes:
+      label: OS / driver / CUDA
+      placeholder: "Windows 10 19045, driver 616.92, CUDA 13.4"
+    validations:
+      required: true
+
+  - type: input
+    id: model
+    attributes:
+      label: Model / quant / pack
+      placeholder: "Qwen4-35B-A3B UD-Q4_K_M (.basalt, MTP pack / no MTP)"
+    validations:
+      required: true
+
+  - type: input
+    id: engine
+    attributes:
+      label: Engine build
+      placeholder: "v0.6.2-sm86-win64 release / self-built (commit ...)"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: spec
+    attributes:
+      label: Speculative decoding (MTP)
+      options:
+        - "spec 0 (baseline)"
+        - "spec 2 (MTP)"
+        - "spec 4 (MTP)"
+        - "spec 8 (MTP)"
+        - "other (note below)"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: kv
+    attributes:
+      label: KV cache type
+      options:
+        - "int8"
+        - "f16"
+        - "other (note below)"
+    validations:
+      required: true
+
+  - type: textarea
+    id: results
+    attributes:
+      label: Results (tok/s)
+      description: Paste the bench table or fill in manually.
+      placeholder: |
+        | Test | tok/s | Note |
+        | decode conv   | 56.1 | 75.6% accept |
+        | decode struct | 83.6 | 87.6% accept |
+        | decode prose  | 61.3 | 70.9% accept |
+        | prefill 16k   | 2183 engine / 2005 wall | 16676 prompt tokens |
+    validations:
+      required: true
+
+  - type: textarea
+    id: command
+    attributes:
+      label: Command / config
+      description: Exact command or config.json used.
+      render: shell
+    validations:
+      required: true
+
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes / quirks
+      description: RAM guard trips, SSD spill, thermals, background load, n=1/n=4, etc.
+      placeholder: "n=1, no background load, no SSD spill observed"
+    validations:
+      required: false
+
+  - type: textarea
+    id: raw
+    attributes:
+      label: Raw basalt-bench output (optional but valuable)
+      render: text
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checklist
+      options:
+        - label: I included the exact command/config.
+          required: true
+        - label: Numbers are from engine timings (basalt-bench), not a rough stopwatch.
+          required: false
+        - label: I noted anything unusual (traffic, thermal throttle, SSD spill, RAM guard).
+          required: false
