@@ -8,7 +8,7 @@
 
 - Engine: Basalt 0.6.2, self-built with MSVC 19.44 and CUDA 13.0.48 for sm_86.
 - Lineage: jesdga95/basalt -> giocom/basalt-3060X2 (branch sm86-rtx3060, commit 6b354c3) -> this fork.
-- Model: Qwen4-35B-A3B UD-Q4_K_M converted to .basalt, 33.37 GiB, 12 sections.
+- Model: Qwen4-35B-A3B UD-Q4_K_M converted to .basalt. Base pack 33.37 GiB, 12 sections; MTP pack 33.65 GiB, 15 sections.
 - Decode with MTP spec 2 (sweet spot): conv 56.1 tok/s, struct 83.6 tok/s, prose 61.3 tok/s. Baseline spec 0: 43.9 / 51.9 / 51.5 tok/s.
 - Prefill 4096: 1177 tok/s engine / 1093 wall; prefill 16384: 2183 / 2005.
 - Expert placement during decode: VRAM 7.4 GiB (39%), page-locked RAM 11.4 GiB (61%), SSD 0%.
