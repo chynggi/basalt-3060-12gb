@@ -123,7 +123,9 @@ __global__ void dm_combine_kernel(const float* __restrict__ parts, const float* 
     if (shared) sum += sh_gate ? sh_mul(shared[tk * n_embd + col], sh_gate[tk]) : shared[tk * n_embd + col];
     output[tk * n_embd + col] = sum;
 }
-__device__ __forceinline__ unsigned ld_acquire_gpu(const unsigned* p) {
+// Kept for the peer-protocol kernels that read a tag word before using it; the current set of launches
+// reads through __ldcv, so the build would otherwise stop on -Werror #177-D.
+[[maybe_unused]] __device__ __forceinline__ unsigned ld_acquire_gpu(const unsigned* p) {
     unsigned v;
     asm volatile("ld.acquire.gpu.global.u32 %0, [%1];" : "=r"(v) : "l"(p) : "memory");
     return v;
