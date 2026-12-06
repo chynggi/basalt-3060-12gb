@@ -49,17 +49,19 @@ __device__ __forceinline__ void ldmatrix_x4(unsigned& r0, unsigned& r1, unsigned
                  : "=r"(r0), "=r"(r1), "=r"(r2), "=r"(r3) : "r"(addr));
 }
 
-__device__ __forceinline__ unsigned ue4m3_to_f16x2(unsigned byte) {
+// The three helpers below feed the pre-sm_100 branch of mma_fp4 only: the device pass of sm_100+ uses the
+// mx f4 nvf4 MMA, so keep them out of --Werror's unused-function diagnostics there.
+[[maybe_unused]] __device__ __forceinline__ unsigned ue4m3_to_f16x2(unsigned byte) {
     const __half_raw h = __nv_cvt_fp8_to_halfraw((__nv_fp8_storage_t) (byte & 0x7Fu), __NV_E4M3);
     return (unsigned) h.x | ((unsigned) h.x << 16);
 }
-__device__ __forceinline__ unsigned hmul2_bits(unsigned a, unsigned b) {
+[[maybe_unused]] __device__ __forceinline__ unsigned hmul2_bits(unsigned a, unsigned b) {
     __half2 ha = *reinterpret_cast<const __half2*>(&a);
     __half2 hb = *reinterpret_cast<const __half2*>(&b);
     __half2 hc = __hmul2(ha, hb);
     return *reinterpret_cast<const unsigned*>(&hc);
 }
-__device__ __forceinline__ void e2m1x8_to_f16x2_scaled(unsigned w, unsigned sc_h2, unsigned (&d)[4]) {
+[[maybe_unused]] __device__ __forceinline__ void e2m1x8_to_f16x2_scaled(unsigned w, unsigned sc_h2, unsigned (&d)[4]) {
     constexpr uint16_t kMag[8] = {0x0000u, 0x3800u, 0x3c00u, 0x3e00u, 0x4000u, 0x4200u, 0x4400u, 0x4600u};
 #pragma unroll
     for (int i = 0; i < 4; ++i) {
@@ -179,7 +181,8 @@ __device__ __forceinline__ float e2m1_mag(unsigned c) {
     return ((m & 1u) ? 1.5f : 1.0f) * (float) (1u << ((m >> 1) - 1u));
 }
 
-__device__ __forceinline__ uint8_t f32_to_e2m1_rn(float v) {
+// sm_100+ rounds E2M1 with cvt.rn.satfinite in e2m1_block; the host pass and older arches use this.
+[[maybe_unused]] __device__ __forceinline__ uint8_t f32_to_e2m1_rn(float v) {
     const uint32_t bits = __float_as_uint(v);
     const uint8_t sign = (uint8_t) ((bits >> 28) & 8u);
     const float a = fabsf(v);
