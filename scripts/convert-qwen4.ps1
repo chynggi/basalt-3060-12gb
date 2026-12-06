@@ -14,8 +14,16 @@ if (-not $Venv) { $Venv = Join-Path $root ".venv" }
 $py = Join-Path $Venv "Scripts\python.exe"
 if (-not (Test-Path $py)) {
     Write-Host "creating venv at $Venv"
-    py -3.12 -m venv $Venv
-    if ($LASTEXITCODE -ne 0) { throw "could not create venv; install Python 3.12 (py launcher) first" }
+    $made = $false
+    foreach ($v in @("3.12", "3.11", "3.10")) {
+        py -$v -m venv $Venv 2>$null
+        if ($LASTEXITCODE -eq 0) { $made = $true; Write-Host "venv: Python $v"; break }
+    }
+    if (-not $made) {
+        python -m venv $Venv 2>$null
+        if ($LASTEXITCODE -eq 0) { $made = $true; Write-Host "venv: python from PATH" }
+    }
+    if (-not $made) { throw "could not create venv; install Python 3.10+ (the py launcher or python on PATH)" }
     & (Join-Path $Venv "Scripts\pip.exe") install -U pip
     & (Join-Path $Venv "Scripts\pip.exe") install -r requirements.txt
 }

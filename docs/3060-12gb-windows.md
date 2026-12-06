@@ -52,9 +52,14 @@ py -3.12 -m venv .venv
 .venv\Scripts\pip.exe install -r requirements.txt
 ```
 
-`scripts\convert-qwen4.ps1` creates this venv if it is missing.
+`scripts\convert-qwen4.ps1` creates this venv if it is missing. It tries `py -3.12`, then
+`-3.11`/`-3.10`, then `python`: any Python 3.10+ works, and `requirements.txt` pins numpy per
+version.
 
 ## 4. Convert the GGUF
+
+These commands assume the repository is at `C:\Basalt` (the quick start says the same). The
+configs resolve `..\models\...` relative to `configs\`, so `C:\Basalt\models` is where they look.
 
 ```bat
 .venv\Scripts\python.exe tools\convert\convert.py ^
@@ -104,7 +109,7 @@ and the engine default is 8.
 {
   "version": 2,
   "models": [{
-    "model": "models/Qwen4-35B-A3B-UD-Q4_K_M.basalt",
+    "model": "../models/Qwen4-35B-A3B-UD-Q4_K_M.basalt",
     "gpu": "0",
     "max-context": 32768,
     "kv": "int8"
