@@ -20,7 +20,12 @@ if(WERROR)
   target_compile_options(warnings INTERFACE
     $<$<AND:$<COMPILE_LANGUAGE:CXX>,$<CXX_COMPILER_ID:MSVC>>:/WX>
     $<$<AND:$<COMPILE_LANGUAGE:CXX>,$<NOT:$<CXX_COMPILER_ID:MSVC>>>:-Werror>
-    $<$<COMPILE_LANGUAGE:CUDA>:SHELL:--Werror all-warnings>)
+    # -Xcudafe --diag_suppress=177: '#177-D: function was declared but never referenced'. The FP4/MXFP8
+    # prefill and the model kernels keep their pre-sm_100 fallbacks next to the sm_100+ intrinsic path, so the
+    # device pass of a new arch never calls them while the host pass and older arches still do. Suppressing
+    # that one cudafe diagnostic keeps --Werror worth having instead of turning every arch-gated helper into a
+    # per-file attribute.
+    $<$<COMPILE_LANGUAGE:CUDA>:SHELL:--Werror all-warnings -Xcudafe --diag_suppress=177>)
 endif()
 
 # The file, memory and process calls the engine makes, so the Win32 and POSIX spellings live in one place.
