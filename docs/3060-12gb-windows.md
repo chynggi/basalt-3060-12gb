@@ -47,7 +47,7 @@ The script `scripts\build-windows.ps1` does exactly this and finds the tools for
 ## 3. Python environment
 
 ```bat
-py -3.12 -m venv .venv
+py -3 -m venv .venv
 .venv\Scripts\python.exe -m pip install -U pip
 .venv\Scripts\pip.exe install -r requirements.txt
 ```
