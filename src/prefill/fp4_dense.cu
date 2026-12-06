@@ -77,6 +77,24 @@ __device__ __forceinline__ void mbar_expect_tx(uint64_t* b, uint32_t bytes) {
 // alone orders them only against generic writes).
 __device__ __forceinline__ void fence_reads_before_refill() { asm volatile("fence.proxy.async.shared::cta;" ::: "memory"); }
 
+// The sm_100+ intrinsic path below guards on __CUDA_ARCH__, which the host pass does not define, so the
+// pre-sm_100 quantiser stays visible to every pass and every -DBASALT_CUDA_CC value.
+[[maybe_unused]] __device__ __forceinline__ uint8_t f32_to_e2m1_rn_d(float v) {
+    const uint32_t bits = __float_as_uint(v);
+    const uint8_t sign = (uint8_t) ((bits >> 28) & 8u);
+    const float a = fabsf(v);
+    uint8_t c;
+    if (!(a > 0.25f)) c = 0u;
+    else if (a < 0.75f) c = 1u;
+    else if (a <= 1.25f) c = 2u;
+    else if (a < 1.75f) c = 3u;
+    else if (a <= 2.5f) c = 4u;
+    else if (a < 3.5f) c = 5u;
+    else if (a <= 5.0f) c = 6u;
+    else c = 7u;
+    return sign | c;
+}
+
 #if BASALT_CUDA_CC >= 90
 __device__ __forceinline__ void tma_load_2d(void* dst, const CUtensorMap* map, int c0, int c1, uint64_t* bar) {
     asm volatile("cp.async.bulk.tensor.2d.shared::cta.global.tile.mbarrier::complete_tx::bytes [%0], [%1, {%2, %3}], [%4];"
@@ -491,22 +509,6 @@ struct Params {
     int64_t ld;
     int rows, K, tokens, tok_tiles;
 };
-
-__device__ __forceinline__ uint8_t f32_to_e2m1_rn_d(float v) {
-    const uint32_t bits = __float_as_uint(v);
-    const uint8_t sign = (uint8_t) ((bits >> 28) & 8u);
-    const float a = fabsf(v);
-    uint8_t c;
-    if (!(a > 0.25f)) c = 0u;
-    else if (a < 0.75f) c = 1u;
-    else if (a <= 1.25f) c = 2u;
-    else if (a < 1.75f) c = 3u;
-    else if (a <= 2.5f) c = 4u;
-    else if (a < 3.5f) c = 5u;
-    else if (a <= 5.0f) c = 6u;
-    else c = 7u;
-    return sign | c;
-}
 
 __device__ __forceinline__ void decode_nvfp4_16(const uint8_t* code8, uint8_t sc_byte, uint16_t* dst16) {
     constexpr uint16_t kMag[8] = {0x0000u, 0x3800u, 0x3c00u, 0x3e00u, 0x4000u, 0x4200u, 0x4400u, 0x4600u};
