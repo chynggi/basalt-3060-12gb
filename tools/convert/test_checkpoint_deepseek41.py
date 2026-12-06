@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import checkpoint as C  # noqa: E402
 import checkpoint_deepseek41 as D  # noqa: E402
 import convert  # noqa: E402
+import convert_args  # noqa: E402
 import model_sections as S  # noqa: E402
 from gguf_writer import GGUFWriter  # noqa: E402
 from model_file import ModelFile  # noqa: E402
@@ -158,8 +159,8 @@ class DeepSeekCheckpointTest(unittest.TestCase):
         try:
             out = self.t / ("swapped.basalt" if swap_q_a else "base.basalt")
             a = dict(gguf=[str(gguf)], mmproj=None, out=str(out), mtp_source=None, mtp_dense=None, draft_vocab=None,
-                     name="Tiny", compat_bf16=False, no_vision=False, force=False, sections_from=None)
-            convert.convert(type("A", (), a)())
+                     name="Tiny", compat_bf16=False, no_vision=False, force=False, sections_from=None, dense_q8_0=False)
+            convert.convert(convert_args.args(**a))
         finally:
             convert.export_tokenizer = orig
         return out
@@ -282,8 +283,8 @@ class DeepSeekCheckpointTest(unittest.TestCase):
         try:
             base_mx = self.t / "base_mxfp4.basalt"
             a = dict(gguf=[str(gguf)], mmproj=None, out=str(base_mx), mtp_source=None, mtp_dense=None, draft_vocab=None,
-                     name="Tiny", compat_bf16=False, no_vision=False, force=False, sections_from=None)
-            convert.convert(type("A", (), a)())
+                     name="Tiny", compat_bf16=False, no_vision=False, force=False, sections_from=None, dense_q8_0=False)
+            convert.convert(convert_args.args(**a))
         finally:
             convert.export_tokenizer = orig
         m = self.run_ck("nv_from_mxfp4.basalt", base=base_mx)

@@ -11,6 +11,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import convert  # noqa: E402
+import convert_args  # noqa: E402
 import verify_pack  # noqa: E402
 from gguf_writer import GGUFWriter  # noqa: E402
 from model_file import SECTION_ALIGN, ModelFile  # noqa: E402
@@ -110,9 +111,9 @@ class Hy4FlashTest(unittest.TestCase):
     def args(self, **kw):
         d = dict(gguf=[str(self.gguf)], mmproj=None, out=str(self.t / "out.basalt"), mtp_source=None, mtp_dense=None,
                  draft_vocab=None, name="Tiny", compat_bf16=False, no_vision=False, force=False, sections_from=None,
-                 hf_dir=str(self.hf))
+                 hf_dir=str(self.hf), dense_q8_0=False)
         d.update(kw)
-        return type("A", (), d)()
+        return convert_args.args(**d)
 
     def build(self):
         convert.convert(self.args())

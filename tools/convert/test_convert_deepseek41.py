@@ -10,6 +10,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import convert  # noqa: E402
+import convert_args  # noqa: E402
 import verify_pack  # noqa: E402
 from gguf_writer import GGUFWriter  # noqa: E402
 from model_file import SECTION_ALIGN, ModelFile  # noqa: E402
@@ -88,9 +89,9 @@ class DeepSeek41Test(unittest.TestCase):
     def args(self, **kw):
         d = dict(gguf=[str(self.gguf)], mmproj=None, out=str(self.t / "out.basalt"), mtp_source=None, mtp_dense=None,
                  draft_vocab=None, profile=None, profile_from=None, hc8=None, name="Tiny", compat_bf16=False,
-                 no_vision=False, force=False, sections_from=None)
+                 no_vision=False, force=False, sections_from=None, dense_q8_0=False)
         d.update(kw)
-        return type("A", (), d)()
+        return convert_args.args(**d)
 
     def test_sections_and_meta(self):
         convert.convert(self.args())
@@ -251,7 +252,7 @@ class DeepSeek41Test(unittest.TestCase):
     def into_args(self, **kw):
         d = dict(into=str(self.t / "out.basalt"), dspark=None, undo_dir=str(self.t / "undo"), roll_back=False)
         d.update(kw)
-        return type("A", (), d)()
+        return convert_args.args(**d)
 
     def test_adding_to_a_pack_leaves_every_other_section_alone(self):
         d = self.drafter()

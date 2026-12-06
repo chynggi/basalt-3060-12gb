@@ -15,6 +15,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import convert  # noqa: E402
+import convert_args  # noqa: E402
 from model_file import ModelFile  # noqa: E402
 from test_convert_glm5next import Glm5NextTest  # noqa: E402
 
@@ -38,10 +39,10 @@ def build(out: str, quant_dense: bool = False, embed_type: str = "F32") -> Path:
         return sorted(d.iterdir())
     convert.export_tokenizer = tokenizer_files
 
-    args = type("A", (), dict(
+    args = convert_args.args(**dict(
         gguf=[str(gguf)], mmproj=None, out=str(out), mtp_source=None, mtp_dense=None, draft_vocab=None,
         profile=None, profile_from=None, hc8=None, name="GLM-Tiny", compat_bf16=False, no_vision=False, force=True,
-        sections_from=None))()
+        sections_from=None, dense_q8_0=False))
     convert.convert(args)
     return out
 

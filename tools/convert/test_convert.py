@@ -18,6 +18,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import convert  # noqa: E402
+import convert_args  # noqa: E402
 import ggufq  # noqa: E402
 import hc8 as H  # noqa: E402
 import model_sections as S  # noqa: E402
@@ -93,9 +94,9 @@ class ConvertTest(unittest.TestCase):
         t = self.t
         d = dict(gguf=[str(self.gguf)], mmproj=str(t / "mmproj.gguf"), out=str(t / "out.basalt"), mtp_source=None, mtp_dense=None,
                  draft_vocab=None, name="Tiny",
-                 compat_bf16=False, no_vision=False, force=False, sections_from=None)
+                 compat_bf16=False, no_vision=False, force=False, sections_from=None, dense_q8_0=False)
         d.update(kw)
-        return type("A", (), d)()
+        return convert_args.args(**d)
 
     def model(self):
         return ModelFile(str(self.t / "out.basalt"))

@@ -12,6 +12,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import convert  # noqa: E402
+import convert_args  # noqa: E402
 from arch import glm5next  # noqa: E402
 import ggufq  # noqa: E402
 from gguf_reader import GGUFFile  # noqa: E402
@@ -435,9 +436,9 @@ class Glm5NextTest(unittest.TestCase):
     def args(self, **kw):
         d = dict(gguf=[str(self.gguf_file)], mmproj=None, out=str(self.t / "out.basalt"), mtp_source=None,
                  mtp_dense=None, draft_vocab=None, profile=None, profile_from=None, hc8=None, name="Tiny",
-                 compat_bf16=False, no_vision=False, force=False, sections_from=None)
+                 compat_bf16=False, no_vision=False, force=False, sections_from=None, dense_q8_0=False)
         d.update(kw)
-        return type("A", (), d)()
+        return convert_args.args(**d)
 
     def convert(self, **kw):
         convert.convert(self.args(**kw))
