@@ -42,4 +42,4 @@ No CUDA kernels, no planner, no model code were modified. The `sm_86` work is en
 ## License
 
 MIT, inherited from upstream. `LICENSE` and `THIRD_PARTY_LICENSES` are kept verbatim.
-The Qwen4 weights are **not** included; they are governed by the Qwen community license.
+The Qwen4 weights are **not** included; they are Apache-2.0 (see the model card and `LICENSE` on Hugging Face).

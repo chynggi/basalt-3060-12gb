@@ -828,7 +828,7 @@ def llms():
 - Decode with MTP spec 2 (sweet spot): conv 56.1 tok/s, struct 83.6 tok/s, prose 61.3 tok/s. Baseline spec 0: 43.9 / 51.9 / 51.5 tok/s.
 - Prefill 4096: 1177 tok/s engine / 1093 wall; prefill 16384: 2183 / 2005.
 - Expert placement during decode: VRAM 7.4 GiB (39%%), page-locked RAM 11.4 GiB (61%%), SSD 0%%.
-- License: MIT. Model weights are not distributed; Qwen weights follow the Qwen license.
+- License: MIT. Model weights are not distributed; the Qwen4 weights are Apache-2.0.
 - Date of measurements: 2026-12-04. Method: basalt-bench engine timings, --spec 0 / --spec 2 (MTP), kv int8, n=1.
 
 ## Canonical URLs

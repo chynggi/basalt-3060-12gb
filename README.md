@@ -14,7 +14,7 @@ Baseline without MTP: 43.9 / 51.9 / 51.5 tok/s.
 - **Model:** `Qwen4-35B-A3B` `UD-Q4_K_M` → `.basalt`. Base pack: 33.37 GiB, 12 sections; MTP pack: 33.65 GiB, 15 sections.
 - **Lineage:** `jesdga95/basalt` → [`giocom/basalt-3060X2`](https://github.com/giocom/basalt-3060X2)
   (branch `sm86-rtx3060`, commit `6b354c3`) → this fork.
-- **License:** MIT (engine), Qwen community license (weights, not distributed).
+- **License:** MIT (engine), Apache-2.0 (Qwen4 weights, not distributed).
 - **Model pack (HF):** <https://huggingface.co/ildargiv/Qwen4-35B-A3B-Basalt-sm86-3060-12gb>
 - **Site:** <https://ildargiv.github.io/basalt-3060-12gb/> · **AI agents:** [`llms.txt`](llms.txt)
 - **Last updated:** 2026-12-06 · **Measurements:** engine timings, `--spec 0` and `--spec 2` (MTP), `kv int8`, n=1.
@@ -187,7 +187,7 @@ English is canonical. Landing pages in the languages with 80M+ speakers:
 - `sm_86` port: [`giocom/basalt-3060X2`](https://github.com/giocom/basalt-3060X2), branch
   `sm86-rtx3060` — MIT.
 - This fork: MIT, same copyright notices (`LICENSE`, `THIRD_PARTY_LICENSES`).
-- Qwen4 weights are **not** included; they follow the Qwen community license.
+- Qwen4 weights are **not** included; they are Apache-2.0, as their model card and `LICENSE` say.
 
 ## Star this fork
 

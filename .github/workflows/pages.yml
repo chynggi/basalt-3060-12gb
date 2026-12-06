@@ -21,7 +21,7 @@ jobs:
   deploy:
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url || format('https://{0}.github.io/{1}/', github.repository_owner, github.event.repository.name) }}
+      url: ${{ steps.deployment.outputs.page_url || steps.retry.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -29,27 +29,13 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site
-      # The Pages backend sometimes answers the first status poll with deployment_failed and only finishes
-      # the deployment minutes later - the live site is updated, yet deploy-pages exits non-zero. Do not
-      # treat that as final: ask the Pages API for the real state of this build version before failing.
+      # The Pages backend answers a first deployment with deployment_failed often enough to be routine: the
+      # same artifact deploys cleanly when it is sent once more (seen on 2026-12-04 and 2026-12-06, where the
+      # live site kept the previous build). One retry, then fail for real.
       - id: deployment
         uses: actions/deploy-pages@v4
         continue-on-error: true
-      - name: Confirm the Pages deployment
+      - name: Deploy again
+        id: retry
         if: steps.deployment.outcome == 'failure'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          url="$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/pages/deployments/$GITHUB_SHA"
-          for i in $(seq 1 30); do
-            status=$(curl -fsS -H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" \
-              "$url" | jq -r '.status // empty') || status=""
-            echo "attempt $i: ${status:-no status yet}"
-            if [ "$status" = "succeed" ]; then
-              echo "::notice::GitHub Pages reports the deployment of $GITHUB_SHA as successful"
-              exit 0
-            fi
-            sleep 10
-          done
-          echo "::error::GitHub Pages never reported the deployment of $GITHUB_SHA as successful"
-          exit 1
+        uses: actions/deploy-pages@v4
