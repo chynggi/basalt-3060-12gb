@@ -707,6 +707,15 @@ def main() -> int:
                 raise KeyboardInterrupt
     except KeyboardInterrupt:
         stopped.set()
+        # The loop's own checks can be skipped when Ctrl+C arrives between the sleep and them (a fast abort, or the
+        # tests' sleep that raises as soon as the registry is done), so read the outcome once more before exiting:
+        # a start that failed must not look like a clean stop.
+        if not rc:
+            first = registry.slots[0].svc
+            if registry.fatal is not None:
+                rc = 2
+            elif first is not None and first.boot_error is not None:
+                rc = 1
         if not rc:
             print("[server] stopping (Ctrl+C again to force)", flush=True)
         services = list(router.services)
