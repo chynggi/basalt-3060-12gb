@@ -26,6 +26,8 @@ OG = {
     "en": "en_US", "zh-Hans": "zh_CN", "hi": "hi_IN", "es": "es_ES", "ar": "ar_AR",
     "pt": "pt_BR", "ru": "ru_RU", "ja": "ja_JP", "fr": "fr_FR", "de": "de_DE",
     "id": "id_ID", "bn": "bn_IN", "ur": "ur_PK", "ko": "ko_KR", "tr": "tr_TR", "vi": "vi_VN",
+    "mr": "mr_IN", "te": "te_IN", "sw": "sw_KE", "ha": "ha_NG", "pa": "pa_IN",
+    "tl": "tl_PH", "ta": "ta_IN", "fa": "fa_IR", "pcm": "en_NG",
 }
 
 # The test-bench photo's caption, in each language (the photo itself is assets/rtx3060-12gb.jpg).
@@ -46,6 +48,15 @@ BENCH = {
     "ur": "ٹیسٹ بینچ: ASUS GeForce RTX 3060 12 GB (sm_86، 170 W)، Intel Xeon E5-2673 v3، 32 GB DDR4، Windows 10۔",
     "vi": "Bàn thử: ASUS GeForce RTX 3060 12 GB (sm_86, 170 W), Intel Xeon E5-2673 v3, 32 GB DDR4, Windows 10.",
     "zh-Hans": "测试平台：ASUS GeForce RTX 3060 12 GB（sm_86，170 W）、Intel Xeon E5-2673 v3、32 GB DDR4、Windows 10。",
+    "mr": "चाचणी सेटअप: ASUS GeForce RTX 3060 12 GB (sm_86, 170 W), Intel Xeon E5-2673 v3, 32 GB DDR4, Windows 10.",
+    "te": "పరీక్షా వేదిక: ASUS GeForce RTX 3060 12 GB (sm_86, 170 W), Intel Xeon E5-2673 v3, 32 GB DDR4, Windows 10.",
+    "sw": "Kitanda cha majaribio: ASUS GeForce RTX 3060 12 GB (sm_86, 170 W), Intel Xeon E5-2673 v3, 32 GB DDR4, Windows 10.",
+    "ha": "Wurin gwaji: ASUS GeForce RTX 3060 12 GB (sm_86, 170 W), Intel Xeon E5-2673 v3, 32 GB DDR4, Windows 10.",
+    "pa": "ਟੈਸਟ ਬੈਂਚ: ASUS GeForce RTX 3060 12 GB (sm_86, 170 W), Intel Xeon E5-2673 v3, 32 GB DDR4, Windows 10.",
+    "tl": "Test bench: ASUS GeForce RTX 3060 12 GB (sm_86, 170 W), Intel Xeon E5-2673 v3, 32 GB DDR4, Windows 10.",
+    "ta": "சோதனை அமைப்பு: ASUS GeForce RTX 3060 12 GB (sm_86, 170 W), Intel Xeon E5-2673 v3, 32 GB DDR4, Windows 10.",
+    "fa": "میز آزمون: ASUS GeForce RTX 3060 12 GB (sm_86، 170 وات)، Intel Xeon E5-2673 v3، 32 گیگابایت DDR4، Windows 10.",
+    "pcm": "Test bench: ASUS GeForce RTX 3060 12 GB (sm_86, 170 W), Intel Xeon E5-2673 v3, 32 GB DDR4, Windows 10.",
 }
 
 # Numbers are identical in every language (they are measurements, not prose).
@@ -450,9 +461,226 @@ LANG = {
     ],
     links_h="Liên kết", canon="Bản tiếng Anh là bản chuẩn của trang này.",
 ),
+"mr": dict(
+    name="मराठी", dir="ltr",
+    title="RTX 3060 12GB वर Basalt: Qwen4-35B-A3B, 84 tok/s पर्यंत",
+    desc="एका RTX 3060 12GB आणि 32GB RAM साठी MIT परवान्याचा Basalt फोर्क: sm_86, Qwen4-35B-A3B Q4_K_M + MTP, 83.6 tok/s पर्यंत, मोजलेले आकडे.",
+    h1="Basalt 3060 12GB",
+    lead="एका NVIDIA RTX 3060 12GB (Ampere, sm_86) आणि 32GB RAM साठी तयार MIT फोर्क. MTP (spec 2) सह Windows वर 83.6 tok/s (struct) / 56.1 tok/s (conv) पर्यंत; SSD वरून 0% वाचले जाते.",
+    what_h="हे काय आहे", what=[
+        "sm_86 पोर्ट giocom/basalt-3060X2 (शाखा sm86-rtx3060, कमिट 6b354c3) मधून आला आहे; तिथे तो 2x RTX 3060 + 125GB RAM वर तपासला गेला.",
+        "हा फोर्क Windows साठी MSVC बिल्ड स्क्रिप्ट, सिंगल-कार्ड कॉन्फिग, Qwen4 GGUF कन्व्हर्टर आणि मोजलेले आकडे जोडतो.",
+        "इंजिन 0.6.2, CUDA 13.0.48, MSVC 19.44, C++/CUDA, MIT परवाना. मॉडेल वेट्स समाविष्ट नाहीत.",
+    ],
+    perf_h="मोजलेले निकाल", perf_caption="basalt-bench इंजिन टाइमिंग, --spec 0 / --spec 2 (MTP), kv int8, प्रति चाचणी n=1.",
+    req_h="आवश्यकता", req=[
+        "Windows 10/11 x64 आणि CUDA 13 ला समर्थन देणारा NVIDIA ड्रायव्हर (चाचणी: 616.92).",
+        "CUDA 13 रनटाइम DLL cublas64_13.dll आणि cublasLt64_13.dll, तसेच VC++ 2015-2022 x64 रनटाइम.",
+        "या फोर्कसह Qwen4-35B-A3B Q4 साठी 32GB RAM ही तपासलेली किमान आवश्यकता आहे.",
+    ],
+    lim_h="ज्ञात मर्यादा", lim=[
+        "32GB वर 32K प्रीफिल इंजिनच्या RAM गार्डला भिडू शकते; 16K स्थिर आहे. --ram-reserve-mib कमी करा किंवा --mmap-experts वापरा.",
+        "Xeon E5 v3 मध्ये AVX-512 नाही: CPU एक्सपर्ट पूल AVX2 वर चालतो आणि 2x3060 संदर्भापेक्षा हळू आहे.",
+        "बेस पॅकमध्ये MTP ड्राफ्टर नाही; तयार MTP पॅक Hugging Face वर आहे आणि कन्व्हर्जन रेसिपी docs मध्ये आहे.",
+    ],
+    links_h="दुवे", canon="या पानाची अधिकृत आवृत्ती इंग्रजी आहे.",
+),
+"te": dict(
+    name="తెలుగు", dir="ltr",
+    title="RTX 3060 12GBపై Basalt: Qwen4-35B-A3B, 84 tok/s వరకు",
+    desc="ఒక RTX 3060 12GB మరియు 32GB RAM కోసం MIT లైసెన్స్ ఉన్న Basalt ఫోర్క్: sm_86, Qwen4-35B-A3B Q4_K_M + MTP, 83.6 tok/s వరకు, కొలిచిన సంఖ్యలు.",
+    h1="Basalt 3060 12GB",
+    lead="ఒక NVIDIA RTX 3060 12GB (Ampere, sm_86) మరియు 32GB RAM కోసం సిద్ధంగా ఉన్న MIT ఫోర్క్. MTP (spec 2)తో Windowsపై 83.6 tok/s (struct) / 56.1 tok/s (conv) వరకు; SSD నుండి 0% చదవబడుతుంది.",
+    what_h="ఇది ఏమిటి", what=[
+        "sm_86 పోర్ట్ giocom/basalt-3060X2 (బ్రాంచ్ sm86-rtx3060, కమిట్ 6b354c3) నుండి వచ్చింది; అక్కడ 2x RTX 3060 + 125GB RAMపై పరీక్షించారు.",
+        "ఈ ఫోర్క్ Windows కోసం MSVC బిల్డ్ స్క్రిప్ట్, సింగిల్-కార్డ్ కాన్ఫిగ్‌లు, Qwen4 GGUF కన్వర్టర్ మరియు కొలిచి��� సంఖ్యలను జోడిస్తుంది.",
+        "ఇంజిన్ 0.6.2, CUDA 13.0.48, MSVC 19.44, C++/CUDA, MIT లైసెన్స్. మోడల్ వెయిట్లు ఇందులో లేవు.",
+    ],
+    perf_h="కొలిచిన ఫలితాలు", perf_caption="basalt-bench ఇంజిన్ టైమింగ్‌లు, --spec 0 / --spec 2 (MTP), kv int8, ప్రతి పరీక్షకు n=1.",
+    req_h="అవసరాలు", req=[
+        "Windows 10/11 x64 మరియు CUDA 13కు మద్దతిచ్చే NVIDIA డ్రైవర్ (పరీక్షించినది: 616.92).",
+        "CUDA 13 రన్‌టైమ్ DLLలు cublas64_13.dll మరియు cublasLt64_13.dll, దానితో VC++ 2015-2022 x64 రన్‌టైమ్.",
+        "ఈ ఫోర్క్‌తో Qwen4-35B-A3B Q4 కోసం 32GB RAM పరీక్షించిన కనీస మొత్తం.",
+    ],
+    lim_h="తెలిసిన పరిమితులు", lim=[
+        "32GBపై 32K ప్రీఫిల్ ఇంజిన్ RAM గార్డ్‌ను తాకవచ్చు; 16K స్థిరంగా ఉంది. --ram-reserve-mib తగ్గించండి లేదా --mmap-experts వాడండి.",
+        "Xeon E5 v3లో AVX-512 లేదు: CPU ఎక్స్‌పర్ట్ పూల్ AVX2పై నడుస్తుంది, 2x3060 సూచన కంటే నెమ్మది.",
+        "బేస్ ప్యాక్‌లో MTP డ్రాఫ్టర్ లేదు; సిద్ధమైన MTP ప్యాక్ Hugging Faceలో ఉంది, కన్వర్షన్ రెసిపీ docsలో ఉంది.",
+    ],
+    links_h="లింకులు", canon="ఈ పేజీ అధికారిక వెర్షన్ ఆంగ్లంలో ఉంది.",
+),
+"sw": dict(
+    name="Kiswahili", dir="ltr",
+    title="Basalt kwenye RTX 3060 12GB: Qwen4-35B-A3B hadi 84 tok/s",
+    desc="Fork ya Basalt yenye leseni ya MIT kwa RTX 3060 12GB moja na 32GB RAM kwenye Windows: sm_86, Qwen4-35B-A3B Q4_K_M + MTP, hadi 83.6 tok/s, namba zilizopimwa.",
+    h1="Basalt 3060 12GB",
+    lead="Fork ya MIT tayari kutumika ya injini ya Basalt kwa NVIDIA RTX 3060 12GB moja (Ampere, sm_86) na 32GB RAM. Ukiwa na MTP (spec 2) hufikia 83.6 tok/s (struct) / 56.1 tok/s (conv) kwenye Windows; 0% husomwa kutoka SSD.",
+    what_h="Hii ni nini", what=[
+        "Porti ya sm_86 inatoka giocom/basalt-3060X2 (tawi sm86-rtx3060, commit 6b354c3), ilipojaribiwa kwenye 2x RTX 3060 + 125GB RAM.",
+        "Fork hii inaongeza script ya kujenga MSVC kwa Windows, config za kadi moja, kibadilishi cha Qwen4 GGUF, na namba zilizopimwa.",
+        "Injini 0.6.2, CUDA 13.0.48, MSVC 19.44, C++/CUDA, leseni ya MIT. Uzito wa modeli haujumuishwi.",
+    ],
+    perf_h="Matokeo yaliyopimwa", perf_caption="Muda wa injini kutoka basalt-bench, --spec 0 / --spec 2 (MTP), kv int8, n=1 kwa kila jaribio.",
+    req_h="Mahitaji", req=[
+        "Windows 10/11 x64 na dereva wa NVIDIA unaotumia CUDA 13 (ulijaribiwa: 616.92).",
+        "DLL za runtime za CUDA 13: cublas64_13.dll na cublasLt64_13.dll, pamoja na runtime ya VC++ 2015-2022 x64.",
+        "32GB RAM ndiyo kiwango cha chini kilichojaribiwa kwa Qwen4-35B-A3B Q4 na fork hii.",
+    ],
+    lim_h="Mipaka inayojulikana", lim=[
+        "Prefill ya 32K inaweza kugonga ulinzi wa RAM kwenye 32GB; 16K ni thabiti. Punguza --ram-reserve-mib au tumia --mmap-experts.",
+        "Xeon E5 v3 haina AVX-512: bwawa la wataalam wa CPU linatumia AVX2 na ni polepole kuliko rejea ya 2x3060.",
+        "Pakiti ya msingi haijumuishi drafter ya MTP; pakiti ya MTP iko Hugging Face, na mapishi ya ubadilishaji yako docs.",
+    ],
+    links_h="Viungo", canon="Toleo la Kiingereza ndilo toleo rasmi la ukurasa huu.",
+),
+"ha": dict(
+    name="Hausa", dir="ltr",
+    title="Basalt a kan RTX 3060 12GB: Qwen4-35B-A3B har zuwa 84 tok/s",
+    desc="Basalt fork mai lasisin MIT don RTX 3060 12GB ɗaya da 32GB RAM a Windows: sm_86, Qwen4-35B-A3B Q4_K_M + MTP, har zuwa 83.6 tok/s, lambobin da aka auna.",
+    h1="Basalt 3060 12GB",
+    lead="Fork na MIT da ke shirye don amfani da injin Basalt don NVIDIA RTX 3060 12GB ɗaya (Ampere, sm_86) da 32GB RAM. Da MTP (spec 2) yana kaiwa 83.6 tok/s (struct) / 56.1 tok/s (conv) a Windows; 0% ana karantawa daga SSD.",
+    what_h="Menene wannan", what=[
+        "Port ɗin sm_86 ya fito daga giocom/basalt-3060X2 (reshe sm86-rtx3060, commit 6b354c3), inda aka gwada shi a kan 2x RTX 3060 + 125GB RAM.",
+        "Wannan fork yana ƙara rubutun ginin MSVC na Windows, saitin kati ɗaya, mai canza Qwen4 GGUF, da lambobin da aka auna.",
+        "Injin 0.6.2, CUDA 13.0.48, MSVC 19.44, C++/CUDA, lasisin MIT. Ba a haɗa nauyin model ɗin ba.",
+    ],
+    perf_h="Sakamakon da aka auna", perf_caption="Lokacin injin daga basalt-bench, --spec 0 / --spec 2 (MTP), kv int8, n=1 ga kowane gwaji.",
+    req_h="Abin da ake buƙata", req=[
+        "Windows 10/11 x64 da direban NVIDIA da ke goyon bayan CUDA 13 (wanda aka gwada: 616.92).",
+        "DLL ɗin runtime na CUDA 13: cublas64_13.dll da cublasLt64_13.dll, tare da runtime na VC++ 2015-2022 x64.",
+        "32GB RAM shi ne mafi ƙaranci da aka gwada don Qwen4-35B-A3B Q4 da wannan fork.",
+    ],
+    lim_h="Iyakokin da aka sani", lim=[
+        "Prefill na 32K na iya cin karo da kariyar RAM a kan 32GB; 16K ɗin ya tabbata. Rage --ram-reserve-mib ko yi amfani da --mmap-experts.",
+        "Xeon E5 v3 ba shi da AVX-512: tafkin ƙwararrun CPU yana aiki da AVX2 kuma ya fi jinkiri fiye da kwatancen 2x3060.",
+        "Babban fakitin ba ya haɗa da MTP drafter; fakitin MTP a shirye yana kan Hugging Face, kuma tsarin canza yana cikin docs.",
+    ],
+    links_h="Hanyoyi", canon="Turanci ne ainihin sigar wannan shafi.",
+),
+"pa": dict(
+    name="ਪੰਜਾਬੀ", dir="ltr",
+    title="RTX 3060 12GB 'ਤੇ Basalt: Qwen4-35B-A3B, 84 tok/s ਤੱਕ",
+    desc="ਇੱਕ RTX 3060 12GB ਅਤੇ 32GB RAM ਲਈ MIT ਲਾਇਸੰਸ ਵਾਲਾ Basalt ਫੋਰਕ: sm_86, Qwen4-35B-A3B Q4_K_M + MTP, 83.6 tok/s ਤੱਕ, ਮਾਪੇ ਹੋਏ ਅੰਕੜੇ.",
+    h1="Basalt 3060 12GB",
+    lead="ਇੱਕ NVIDIA RTX 3060 12GB (Ampere, sm_86) ਅਤੇ 32GB RAM ਲਈ ਤਿਆਰ MIT ਫੋਰਕ। MTP (spec 2) ਨਾਲ Windows 'ਤੇ 83.6 tok/s (struct) / 56.1 tok/s (conv) ਤੱਕ; SSD ਤੋਂ 0% ਪੜ੍ਹਿਆ ਜਾਂਦਾ ਹੈ।",
+    what_h="ਇਹ ਕੀ ਹੈ", what=[
+        "sm_86 ਪੋਰਟ giocom/basalt-3060X2 (ਸ਼ਾਖਾ sm86-rtx3060, ਕਮਿਟ 6b354c3) ਤੋਂ ਆਇਆ ਹੈ; ਉੱਥੇ ਇਹ 2x RTX 3060 + 125GB RAM 'ਤੇ ਜਾਂਚਿਆ ਗਿਆ।",
+        "ਇਹ ਫੋਰਕ Windows ਲਈ MSVC ਬਿਲਡ ਸਕ੍ਰਿਪਟ, ਸਿੰਗਲ-ਕਾਰਡ ਕੌਂਫਿਗ, Qwen4 GGUF ਕਨਵਰਟਰ ਅਤੇ ਮਾਪੇ ਹੋਏ ਅੰਕੜੇ ਜੋੜਦਾ ਹੈ।",
+        "ਇੰਜਣ 0.6.2, CUDA 13.0.48, MSVC 19.44, C++/CUDA, MIT ਲਾਇਸੰਸ। ਮਾਡਲ ਵੇਟ ਸ਼ਾਮਲ ਨਹੀਂ ਹਨ।",
+    ],
+    perf_h="ਮਾਪੇ ਨਤੀਜੇ", perf_caption="basalt-bench ਇੰਜਣ ਟਾਈਮਿੰਗ, --spec 0 / --spec 2 (MTP), kv int8, ਪ੍ਰਤੀ ਟੈਸਟ n=1.",
+    req_h="ਲੋੜਾਂ", req=[
+        "Windows 10/11 x64 ਅਤੇ CUDA 13 ਦਾ ਸਮਰਥਨ ਕਰਨ ਵਾਲਾ NVIDIA ਡਰਾਈਵਰ (ਟੈਸਟ: 616.92)।",
+        "CUDA 13 ਰਨਟਾਈਮ DLL cublas64_13.dll ਅਤੇ cublasLt64_13.dll, ਨਾਲ VC++ 2015-2022 x64 ਰਨਟਾਈਮ।",
+        "ਇਸ ਫੋਰਕ ਨਾਲ Qwen4-35B-A3B Q4 ਲਈ 32GB RAM ਟੈਸਟ ਕੀਤੀ ਘੱਟੋ-ਘੱਟ ਲੋੜ ਹੈ।",
+    ],
+    lim_h="ਜਾਣੀਆਂ ਸੀਮਾਵਾਂ", lim=[
+        "32GB 'ਤੇ 32K ਪ੍ਰੀਫਿਲ ਇੰਜਣ ਦੇ RAM ਗਾਰਡ ਨਾਲ ਟਕਰਾ ਸਕਦਾ ਹੈ; 16K ਸਥਿਰ ਹੈ। --ram-reserve-mib ਘਟਾਓ ਜਾਂ --mmap-experts ਵਰਤੋ।",
+        "Xeon E5 v3 ਵਿੱਚ AVX-512 ਨਹੀਂ: CPU ਐਕਸਪਰਟ ਪੂਲ AVX2 'ਤੇ ਚੱਲਦਾ ਹੈ ਅਤੇ 2x3060 ਹਵਾਲੇ ਨਾਲੋਂ ਹੌਲੀ ਹੈ।",
+        "ਬੇਸ ਪੈਕ ਵਿੱਚ MTP ਡਰਾਫਟਰ ਨਹੀਂ; ਤਿਆਰ MTP ਪੈਕ Hugging Face 'ਤੇ ਹੈ ਅਤੇ ਕਨਵਰਜ਼ਨ ਰੈਸਿਪੀ docs ਵਿੱਚ ਹੈ।",
+    ],
+    links_h="ਲਿੰਕ", canon="ਇਸ ਪੰਨੇ ਦਾ ਅਧਿਕਾਰਤ ਸੰਸਕਰਣ ਅੰਗਰੇਜ਼ੀ ਹੈ।",
+),
+"tl": dict(
+    name="Tagalog", dir="ltr",
+    title="Basalt sa RTX 3060 12GB: Qwen4-35B-A3B hanggang 84 tok/s",
+    desc="MIT fork ng Basalt para sa isang RTX 3060 12GB at 32GB RAM sa Windows: sm_86, Qwen4-35B-A3B Q4_K_M + MTP, hanggang 83.6 tok/s, mga numerong sinukat.",
+    h1="Basalt 3060 12GB",
+    lead="Isang handa-na-gamitin na MIT fork ng Basalt engine para sa isang NVIDIA RTX 3060 12GB (Ampere, sm_86) na may 32GB RAM. Sa MTP (spec 2) umaabot ito sa 83.6 tok/s (struct) / 56.1 tok/s (conv) sa Windows; 0% ang binabasa mula sa SSD.",
+    what_h="Ano ito", what=[
+        "Ang sm_86 port ay galing sa giocom/basalt-3060X2 (branch sm86-rtx3060, commit 6b354c3), kung saan sinubukan ito sa 2x RTX 3060 + 125GB RAM.",
+        "Nagdadagdag ang fork na ito ng MSVC build script para sa Windows, mga config na isang card, Qwen4 GGUF converter, at mga numerong sinukat.",
+        "Engine 0.6.2, CUDA 13.0.48, MSVC 19.44, C++/CUDA, MIT license. Walang kasamang model weights.",
+    ],
+    perf_h="Sinukat na resulta", perf_caption="Mga timing ng engine mula sa basalt-bench, --spec 0 / --spec 2 (MTP), kv int8, n=1 bawat test.",
+    req_h="Mga kinakailangan", req=[
+        "Windows 10/11 x64 at NVIDIA driver na sumusuporta sa CUDA 13 (sinubukan: 616.92).",
+        "CUDA 13 runtime DLLs na cublas64_13.dll at cublasLt64_13.dll, kasama ang VC++ 2015-2022 x64 runtime.",
+        "Ang 32GB RAM ang sinubukang pinakamababa para sa Qwen4-35B-A3B Q4 kasama ang fork na ito.",
+    ],
+    lim_h="Mga kilalang limitasyon", lim=[
+        "Ang 32K prefill ay maaaring tumama sa RAM guard sa 32GB; 16K ay stable. Bawasan ang --ram-reserve-mib o gamitin ang --mmap-experts.",
+        "Walang AVX-512 sa Xeon E5 v3: ang CPU expert pool ay tumatakbo sa AVX2 at mas mabagal kaysa sa 2x3060 reference.",
+        "Walang MTP drafter sa base pack; ang ready-made MTP pack ay nasa Hugging Face, at ang conversion recipe ay nasa docs.",
+    ],
+    links_h="Mga link", canon="Ang Ingles ang opisyal na bersyon ng pahinang ito.",
+),
+"ta": dict(
+    name="தமிழ்", dir="ltr",
+    title="RTX 3060 12GB-இல் Basalt: Qwen4-35B-A3B, 84 tok/s வரை",
+    desc="ஒரு RTX 3060 12GB மற்றும் 32GB RAM-க்கான MIT உரிம Basalt ஃபோர்க்: sm_86, Qwen4-35B-A3B Q4_K_M + MTP, 83.6 tok/s வரை, அளவிடப்பட்ட எண்கள்.",
+    h1="Basalt 3060 12GB",
+    lead="ஒரு NVIDIA RTX 3060 12GB (Ampere, sm_86) மற்றும் 32GB RAM-க்கான தயார் MIT ஃபோர்க். MTP (spec 2) உடன் Windows-இல் 83.6 tok/s (struct) / 56.1 tok/s (conv) வரை; SSD-இல் இருந்து 0% படிக்கப்படுகிறது.",
+    what_h="இது என்ன", what=[
+        "sm_86 போர்ட் giocom/basalt-3060X2 (கிளை sm86-rtx3060, கமிட் 6b354c3) இல் இருந்து வந்தது; அங்கு 2x RTX 3060 + 125GB RAM-இல் சோதிக்கப்பட்டது.",
+        "இந்த ஃபோர்க் Windows-க்கான MSVC கட்டுமான ஸ்கிரிப்ட், ஒற்றை-கார்டு கட்டமைப்புகள், Qwen4 GGUF மாற்றி மற்றும் அளவிடப்பட்ட எண்களைச் சேர்க்கிறது.",
+        "இன்ஜின் 0.6.2, CUDA 13.0.48, MSVC 19.44, C++/CUDA, MIT உரிமம். மாடல் எடைகள் இல்லை.",
+    ],
+    perf_h="அளவிடப்பட்ட முடிவுகள்", perf_caption="basalt-bench இன்ஜின் நேரங்கள், --spec 0 / --spec 2 (MTP), kv int8, ஒரு சோதனைக்கு n=1.",
+    req_h="தேவைகள்", req=[
+        "Windows 10/11 x64 மற்றும் CUDA 13-ஐ ஆதரிக்கும் NVIDIA இயக்கி (சோதித்தது: 616.92).",
+        "CUDA 13 இயக்க நேர DLL-கள் cublas64_13.dll மற்றும் cublasLt64_13.dll, உடன் VC++ 2015-2022 x64 இயக்க நேரம்.",
+        "இந்த ஃபோர்க்குடன் Qwen4-35B-A3B Q4-க்கு 32GB RAM சோதிக்கப்பட்ட குறைந்தபட்சம்.",
+    ],
+    lim_h="அறியப்பட்ட வரம்புகள்", lim=[
+        "32GB-இல் 32K ப்ரீஃபில் இன்ஜின் RAM காவலுடன் மோதலாம்; 16K நிலையானது. --ram-reserve-mib குறைக்கவும் அல்லது --mmap-experts பயன்படுத்தவும்.",
+        "Xeon E5 v3-இல் AVX-512 இல்லை: CPU நிபுணர் குளம் AVX2-இல் இயங்குகிறது, 2x3060 குறிப்பை விட மெதுவானது.",
+        "அடிப்படை பேக்கில் MTP டிராஃப்டர் இல்லை; தயார் MTP பேக் Hugging Face-இல் உள்ளது, மாற்ற செய்முறை docs-இல் உள்ளது.",
+    ],
+    links_h="இணைப்புகள்", canon="இந்தப் பக்கத்தின் அதிகாரப்பூர்வ பதிப்பு ஆங்கிலம்.",
+),
+"fa": dict(
+    name="فارسی", dir="rtl",
+    title="Basalt روی RTX 3060 12GB: Qwen4-35B-A3B تا 84 tok/s",
+    desc="انشعاب MIT از Basalt برای یک RTX 3060 12GB و 32GB حافظه روی Windows: sm_86، Qwen4-35B-A3B Q4_K_M + MTP، تا 83.6 tok/s، اعداد اندازه‌گیری‌شده.",
+    h1="Basalt 3060 12GB",
+    lead="انشعاب MIT آماده برای موتور Basalt روی یک NVIDIA RTX 3060 12GB (Ampere، sm_86) با 32GB حافظه. با MTP (spec 2) روی Windows تا 83.6 tok/s (struct) / 56.1 tok/s (conv) می‌رسد؛ 0% از SSD خوانده می‌شود.",
+    what_h="این چیست", what=[
+        "پورت sm_86 از giocom/basalt-3060X2 (شاخه sm86-rtx3060، کامیت 6b354c3) می‌آید، جایی که روی 2x RTX 3060 + 125GB حافظه آزمایش شده است.",
+        "این انشعاب اسکریپت ساخت MSVC برای Windows، پیکربندی‌های یک‌کارتی، مبدل Qwen4 GGUF و اعداد اندازه‌گیری‌شده را اضافه می‌کند.",
+        "موتور 0.6.2، CUDA 13.0.48، MSVC 19.44، C++/CUDA، پروانه MIT. وزن‌های مدل ارائه نمی‌شود.",
+    ],
+    perf_h="نتایج اندازه‌گیری‌شده", perf_caption="زمان‌های موتور از basalt-bench، ‏--spec 0 / --spec 2 (MTP)، ‏kv int8، ‏n=1 برای هر آزمون.",
+    req_h="نیازمندی‌ها", req=[
+        "Windows 10/11 x64 و درایور NVIDIA با پشتیبانی CUDA 13 (آزمایش‌شده: 616.92).",
+        "کتابخانه‌های زمان اجرای CUDA 13: cublas64_13.dll و cublasLt64_13.dll، همراه با زمان اجرای VC++ 2015-2022 x64.",
+        "32GB حافظه کمینهٔ آزمایش‌شده برای Qwen4-35B-A3B Q4 با این انشعاب است.",
+    ],
+    lim_h="محدودیت‌های شناخته‌شده", lim=[
+        "پیش‌پرکردن 32K روی 32GB ممکن است به محافظ حافظهٔ موتور برخورد کند؛ 16K پایدار است. --ram-reserve-mib را کم کنید یا از --mmap-experts استفاده کنید.",
+        "Xeon E5 v3 فاقد AVX-512 است: استخر متخصص‌های CPU روی AVX2 اجرا می‌شود و از مرجع 2x3060 کندتر است.",
+        "بستهٔ پایه دربردارندهٔ درفت‌کنندهٔ MTP نیست؛ بستهٔ آمادهٔ MTP روی Hugging Face است و دستور تبدیل در docs آمده است.",
+    ],
+    links_h="پیوندها", canon="نسخهٔ مرجع این صفحه انگلیسی است.",
+),
+"pcm": dict(
+    name="Naijá", dir="ltr",
+    title="Basalt on RTX 3060 12GB: Qwen4-35B-A3B up to 84 tok/s",
+    desc="MIT fork of Basalt for one RTX 3060 12GB and 32GB RAM on Windows: sm_86, Qwen4-35B-A3B Q4_K_M + MTP, up to 83.6 tok/s, numbers we measure.",
+    h1="Basalt 3060 12GB",
+    lead="One ready-to-use MIT fork of Basalt engine for one NVIDIA RTX 3060 12GB (Ampere, sm_86) wit 32GB RAM. Wit MTP (spec 2) e de run 83.6 tok/s (struct) / 56.1 tok/s (conv) on Windows; 0% de come from SSD.",
+    what_h="Wetin dis be", what=[
+        "Di sm_86 port come from giocom/basalt-3060X2 (branch sm86-rtx3060, commit 6b354c3), wey dem test am for 2x RTX 3060 + 125GB RAM.",
+        "Dis fork add MSVC build script for Windows, one-card configs, Qwen4 GGUF converter, and di numbers we measure.",
+        "Engine 0.6.2, CUDA 13.0.48, MSVC 19.44, C++/CUDA, MIT license. No model weights dey inside.",
+    ],
+    perf_h="Result we measure", perf_caption="Engine timing from basalt-bench, --spec 0 / --spec 2 (MTP), kv int8, n=1 per test.",
+    req_h="Wetin you need", req=[
+        "Windows 10/11 x64 and NVIDIA driver wey support CUDA 13 (we test: 616.92).",
+        "CUDA 13 runtime DLL cublas64_13.dll and cublasLt64_13.dll, plus VC++ 2015-2022 x64 runtime.",
+        "32GB RAM na di minimum we test for Qwen4-35B-A3B Q4 wit dis fork.",
+    ],
+    lim_h="Known limit", lim=[
+        "32K prefill fit hit di engine RAM guard for 32GB; 16K stable. Reduce --ram-reserve-mib or use --mmap-experts.",
+        "Xeon E5 v3 no get AVX-512: di CPU expert pool de run AVX2 and e slower pass di 2x3060 reference.",
+        "Di base pack no get MTP drafter; di ready MTP pack dey Hugging Face, and di conversion recipe dey docs.",
+    ],
+    links_h="Links", canon="English na di correct version of dis page.",
+),
 }
 
-ORDER = ["en", "zh-Hans", "hi", "es", "ar", "pt", "ru", "ja", "fr", "de", "id", "bn", "ur", "ko", "tr", "vi"]
+ORDER = ["en", "zh-Hans", "hi", "es", "ar", "pt", "ru", "ja", "fr", "de", "id", "bn", "ur", "ko", "tr", "vi",
+         "mr", "te", "sw", "ha", "pa", "tl", "ta", "fa", "pcm"]
 
 STAT_VRAM = {
     "en": "experts in VRAM", "zh-Hans": "专家在 VRAM", "hi": "एक्सपर्ट VRAM में",
@@ -461,6 +689,15 @@ STAT_VRAM = {
     "de": "Experten in VRAM", "id": "pakar di VRAM", "bn": "এক্সপার্ট VRAM-এ",
     "ur": "ماہرین VRAM میں", "ko": "전문가 VRAM", "tr": "uzman VRAM'de",
     "vi": "chuyên gia trong VRAM",
+    "mr": "VRAM मधील एक्सपर्ट",
+    "te": "VRAMలో నిపుణులు",
+    "sw": "wataalam katika VRAM",
+    "ha": "ƙwararru a VRAM",
+    "pa": "VRAM ਵਿੱਚ ਮਾਹਰ",
+    "tl": "mga eksperto sa VRAM",
+    "ta": "VRAM-இல் நிபுணர்கள்",
+    "fa": "متخصص‌ها در VRAM",
+    "pcm": "experts for VRAM"
 }
 
 QUICK_H = {
@@ -470,6 +707,15 @@ QUICK_H = {
     "de": "Schnellstart", "id": "Mulai cepat", "bn": "দ্রুত শুরু",
     "ur": "فوری آغاز", "ko": "빠른 시작", "tr": "Hızlı başlangıç",
     "vi": "Bắt đầu nhanh",
+    "mr": "द्रुत प्रारंभ",
+    "te": "త్వరిత ప్రారంభం",
+    "sw": "Anza haraka",
+    "ha": "Farawa da sauri",
+    "pa": "ਤੇਜ਼ ਸ਼ੁਰੂਆਤ",
+    "tl": "Mabilis na simula",
+    "ta": "விரைவு தொடக்கம்",
+    "fa": "شروع سریع",
+    "pcm": "Quick start"
 }
 
 CSS = """\

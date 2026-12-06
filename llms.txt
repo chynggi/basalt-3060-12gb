@@ -2,24 +2,24 @@
 
 > MIT fork of the Basalt inference engine for one NVIDIA RTX 3060 12GB (Ampere, sm_86)
 > with 32GB of RAM, on Windows. Runs Qwen4-35B-A3B Q4_K_M at up to 83.6 tok/s decode (MTP spec 2).
-> English is canonical; 15 translations are listed at the end.
+> English is canonical; 24 translations are listed at the end.
 
 ## Key facts
 
 - Engine: Basalt 0.6.2, self-built with MSVC 19.44 and CUDA 13.0.48 for sm_86.
 - Lineage: jesdga95/basalt -> giocom/basalt-3060X2 (branch sm86-rtx3060, commit 6b354c3) -> this fork.
-- Model: Qwen4-35B-A3B UD-Q4_K_M converted to .basalt, 33.37 GiB, 12 sections.
+- Model: Qwen4-35B-A3B UD-Q4_K_M converted to .basalt. Base pack 33.37 GiB, 12 sections; MTP pack 33.65 GiB, 15 sections.
 - Decode with MTP spec 2 (sweet spot): conv 56.1 tok/s, struct 83.6 tok/s, prose 61.3 tok/s. Baseline spec 0: 43.9 / 51.9 / 51.5 tok/s.
 - Prefill 4096: 1177 tok/s engine / 1093 wall; prefill 16384: 2183 / 2005.
 - Expert placement during decode: VRAM 7.4 GiB (39%), page-locked RAM 11.4 GiB (61%), SSD 0%.
 - License: MIT. Model weights are not distributed; the Qwen4 weights are Apache-2.0.
-- Date of measurements: 2026-12-04. Method: basalt-bench engine timings, --spec 0 / --spec 2 (MTP), kv int8, n=1.
+- Date of measurements: 2026-12-06. Method: basalt-bench engine timings, --spec 0 / --spec 2 (MTP), kv int8, n=1.
 
 ## Canonical URLs
 
 - Home (English): https://ildargiv.github.io/basalt-3060-12gb/
 - Source: https://github.com/ildargiv/basalt-3060-12gb
-- Release: https://github.com/ildargiv/basalt-3060-12gb/releases/tag/v0.6.2-sm86-win64
+- Release: https://github.com/ildargiv/basalt-3060-12gb/releases/tag/v0.6.2-sm86-win64-r2
 - Raw benchmark data: https://github.com/ildargiv/rtx3060-strata-tuning
 
 ## Cite as
@@ -28,4 +28,4 @@ Ildar Gaisin, "Basalt 3060 12GB: Qwen4-35B-A3B on one RTX 3060 12GB", 2026, http
 
 ## Translations
 
-简体中文 (https://ildargiv.github.io/basalt-3060-12gb/zh-Hans/), हिन्दी (https://ildargiv.github.io/basalt-3060-12gb/hi/), Español (https://ildargiv.github.io/basalt-3060-12gb/es/), العربية (https://ildargiv.github.io/basalt-3060-12gb/ar/), Português (https://ildargiv.github.io/basalt-3060-12gb/pt/), Русский (https://ildargiv.github.io/basalt-3060-12gb/ru/), 日本語 (https://ildargiv.github.io/basalt-3060-12gb/ja/), Français (https://ildargiv.github.io/basalt-3060-12gb/fr/), Deutsch (https://ildargiv.github.io/basalt-3060-12gb/de/), Bahasa Indonesia (https://ildargiv.github.io/basalt-3060-12gb/id/), বাংলা (https://ildargiv.github.io/basalt-3060-12gb/bn/), اردو (https://ildargiv.github.io/basalt-3060-12gb/ur/), 한국어 (https://ildargiv.github.io/basalt-3060-12gb/ko/), Türkçe (https://ildargiv.github.io/basalt-3060-12gb/tr/), Tiếng Việt (https://ildargiv.github.io/basalt-3060-12gb/vi/)
+简体中文 (https://ildargiv.github.io/basalt-3060-12gb/zh-Hans/), हिन्दी (https://ildargiv.github.io/basalt-3060-12gb/hi/), Español (https://ildargiv.github.io/basalt-3060-12gb/es/), العربية (https://ildargiv.github.io/basalt-3060-12gb/ar/), Português (https://ildargiv.github.io/basalt-3060-12gb/pt/), Русский (https://ildargiv.github.io/basalt-3060-12gb/ru/), 日本語 (https://ildargiv.github.io/basalt-3060-12gb/ja/), Français (https://ildargiv.github.io/basalt-3060-12gb/fr/), Deutsch (https://ildargiv.github.io/basalt-3060-12gb/de/), Bahasa Indonesia (https://ildargiv.github.io/basalt-3060-12gb/id/), বাংলা (https://ildargiv.github.io/basalt-3060-12gb/bn/), اردو (https://ildargiv.github.io/basalt-3060-12gb/ur/), 한국어 (https://ildargiv.github.io/basalt-3060-12gb/ko/), Türkçe (https://ildargiv.github.io/basalt-3060-12gb/tr/), Tiếng Việt (https://ildargiv.github.io/basalt-3060-12gb/vi/), मराठी (https://ildargiv.github.io/basalt-3060-12gb/mr/), తెలుగు (https://ildargiv.github.io/basalt-3060-12gb/te/), Kiswahili (https://ildargiv.github.io/basalt-3060-12gb/sw/), Hausa (https://ildargiv.github.io/basalt-3060-12gb/ha/), ਪੰਜਾਬੀ (https://ildargiv.github.io/basalt-3060-12gb/pa/), Tagalog (https://ildargiv.github.io/basalt-3060-12gb/tl/), தமிழ் (https://ildargiv.github.io/basalt-3060-12gb/ta/), فارسی (https://ildargiv.github.io/basalt-3060-12gb/fa/), Naijá (https://ildargiv.github.io/basalt-3060-12gb/pcm/)

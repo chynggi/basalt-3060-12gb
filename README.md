@@ -128,7 +128,7 @@ Prebuilt binaries: [release v0.6.2-sm86-win64-r2](https://github.com/ildargiv/ba
 | `docs/3060-12gb-windows.md` | Full build, convert, run and troubleshooting guide. |
 | `BENCHMARKS.md` | Numbers, command and caveats. |
 | `FORK-NOTES.md` | Exact lineage and every change against `giocom`'s branch. |
-| `site/` + `translations/` | SEO/GEO site and 15 translated landing pages. |
+| `site/` + `translations/` | SEO/GEO site and 24 translated landing pages. |
 
 ## Who this is for
 
@@ -180,7 +180,16 @@ English is canonical. Landing pages in the languages with 80M+ speakers:
 [اردو](translations/ur/README.md) ·
 [한국어](translations/ko/README.md) ·
 [Türkçe](translations/tr/README.md) ·
-[Tiếng Việt](translations/vi/README.md)
+[Tiếng Việt](translations/vi/README.md) ·
+[मराठी](translations/mr/README.md) ·
+[తెలుగు](translations/te/README.md) ·
+[Kiswahili](translations/sw/README.md) ·
+[Hausa](translations/ha/README.md) ·
+[ਪੰਜਾਬੀ](translations/pa/README.md) ·
+[Tagalog](translations/tl/README.md) ·
+[தமிழ்](translations/ta/README.md) ·
+[فارسی](translations/fa/README.md) ·
+[Naijá](translations/pcm/README.md)
 
 ## Lineage and license
 

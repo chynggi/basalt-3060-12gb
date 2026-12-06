@@ -48,9 +48,11 @@ invented and no images are used.
 
 ## Languages
 
-Targets are the languages with **80M+ speakers**: English, Mandarin Chinese, Hindi, Spanish,
-Arabic, Portuguese, Russian, Japanese, French, German, Indonesian, Bengali, Urdu, Korean, Turkish,
-Vietnamese. Each has a landing page in `site/<code>/` and a Markdown mirror in
+Targets are the languages with **80M+ speakers** ([Ethnologue 2026](https://www.ethnologue.com/insights/ethnologue200/)):
+English, Mandarin Chinese, Hindi, Spanish, Arabic, Portuguese, Russian, Japanese, French, German,
+Indonesian, Bengali, Urdu, Korean, Turkish, Vietnamese, Marathi, Telugu, Swahili, Hausa, Punjabi,
+Tagalog, Tamil, Persian, Nigerian Pidgin. Arabic dialects stay on the `ar` page and Chinese
+varieties on `zh-Hans`. Each has a landing page in `site/<code>/` and a Markdown mirror in
 `translations/<code>/README.md`. English is canonical; translations carry the same numbers.
 
 ## Rebuild

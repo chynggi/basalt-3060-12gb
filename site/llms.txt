@@ -2,7 +2,7 @@
 
 > MIT fork of the Basalt inference engine for one NVIDIA RTX 3060 12GB (Ampere, sm_86)
 > with 32GB of RAM, on Windows. Runs Qwen4-35B-A3B Q4_K_M at up to 83.6 tok/s decode (MTP spec 2).
-> English is canonical; 15 translations are listed at the end.
+> English is canonical; 24 translations are listed at the end.
 
 ## Key facts
 
@@ -28,4 +28,4 @@ Ildar Gaisin, "Basalt 3060 12GB: Qwen4-35B-A3B on one RTX 3060 12GB", 2026, http
 
 ## Translations
 
-简体中文 (https://ildargiv.github.io/basalt-3060-12gb/zh-Hans/), हिन्दी (https://ildargiv.github.io/basalt-3060-12gb/hi/), Español (https://ildargiv.github.io/basalt-3060-12gb/es/), العربية (https://ildargiv.github.io/basalt-3060-12gb/ar/), Português (https://ildargiv.github.io/basalt-3060-12gb/pt/), Русский (https://ildargiv.github.io/basalt-3060-12gb/ru/), 日本語 (https://ildargiv.github.io/basalt-3060-12gb/ja/), Français (https://ildargiv.github.io/basalt-3060-12gb/fr/), Deutsch (https://ildargiv.github.io/basalt-3060-12gb/de/), Bahasa Indonesia (https://ildargiv.github.io/basalt-3060-12gb/id/), বাংলা (https://ildargiv.github.io/basalt-3060-12gb/bn/), اردو (https://ildargiv.github.io/basalt-3060-12gb/ur/), 한국어 (https://ildargiv.github.io/basalt-3060-12gb/ko/), Türkçe (https://ildargiv.github.io/basalt-3060-12gb/tr/), Tiếng Việt (https://ildargiv.github.io/basalt-3060-12gb/vi/)
+简体中文 (https://ildargiv.github.io/basalt-3060-12gb/zh-Hans/), हिन्दी (https://ildargiv.github.io/basalt-3060-12gb/hi/), Español (https://ildargiv.github.io/basalt-3060-12gb/es/), العربية (https://ildargiv.github.io/basalt-3060-12gb/ar/), Português (https://ildargiv.github.io/basalt-3060-12gb/pt/), Русский (https://ildargiv.github.io/basalt-3060-12gb/ru/), 日本語 (https://ildargiv.github.io/basalt-3060-12gb/ja/), Français (https://ildargiv.github.io/basalt-3060-12gb/fr/), Deutsch (https://ildargiv.github.io/basalt-3060-12gb/de/), Bahasa Indonesia (https://ildargiv.github.io/basalt-3060-12gb/id/), বাংলা (https://ildargiv.github.io/basalt-3060-12gb/bn/), اردو (https://ildargiv.github.io/basalt-3060-12gb/ur/), 한국어 (https://ildargiv.github.io/basalt-3060-12gb/ko/), Türkçe (https://ildargiv.github.io/basalt-3060-12gb/tr/), Tiếng Việt (https://ildargiv.github.io/basalt-3060-12gb/vi/), मराठी (https://ildargiv.github.io/basalt-3060-12gb/mr/), తెలుగు (https://ildargiv.github.io/basalt-3060-12gb/te/), Kiswahili (https://ildargiv.github.io/basalt-3060-12gb/sw/), Hausa (https://ildargiv.github.io/basalt-3060-12gb/ha/), ਪੰਜਾਬੀ (https://ildargiv.github.io/basalt-3060-12gb/pa/), Tagalog (https://ildargiv.github.io/basalt-3060-12gb/tl/), தமிழ் (https://ildargiv.github.io/basalt-3060-12gb/ta/), فارسی (https://ildargiv.github.io/basalt-3060-12gb/fa/), Naijá (https://ildargiv.github.io/basalt-3060-12gb/pcm/)
