@@ -503,7 +503,7 @@ void test_host_memory() {
     // a v1 group not visible here, and no limit at the mount's root: MemAvailable alone
     require(probe("4:memory:/elsewhere\n") && m.available == 100 * GiB && m.cgroup_limit == ~0ull,
             "v1 group not mounted");
-    // no /proc/self/cgroup at all: MemAvailable alone
+    // no cgroup file in proc at all: MemAvailable alone
     require(host_available_memory(m, mi, (t.path / "missing").string(), root) && m.available == 100 * GiB &&
                 m.cgroup_limit == ~0ull, "no cgroup file");
     // no MemAvailable: the RAM cannot be determined
@@ -519,7 +519,7 @@ void test_host_memory() {
             "available_memory() is not the host reading");
 }
 
-// A container whose own cgroup namespace shows its group as the mount's root, while /proc/self/cgroup names the
+// A container whose own cgroup namespace shows its group as the mount's root, while the process cgroup file names the
 // group by its host path (not visible here): the limit is read at the root.  The hybrid layout (v1 controllers plus a
 // unified line) reads the v1 memory controller.
 void test_host_memory_namespaced() {
