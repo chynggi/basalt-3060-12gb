@@ -1,0 +1,71 @@
+name: Bug report
+description: Something in the engine, the server, the converter or the scripts is broken
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Paste text, not screenshots: a log can be searched, a picture cannot.
+        Questions and "why does mine not start" go to [Discussions](https://github.com/ildargiv/basalt-3060-12gb/discussions) instead.
+
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: The command or config, and the full output (or the shortest part that shows the error).
+      render: text
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      description: The release tag, or the output of `git rev-parse --short HEAD`.
+      placeholder: "v0.6.2-sm86-win64-r2 / 0652bb2"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - build (CMake, MSVC, CUDA)
+        - serve (Python server, API)
+        - converter (GGUF / checkpoint to .basalt)
+        - bench
+        - scripts (PowerShell)
+        - docs or site
+        - other
+    validations:
+      required: true
+
+  - type: input
+    id: gpu
+    attributes:
+      label: GPU / driver / CUDA
+      placeholder: "RTX 3060 12GB (sm_86), 616.92, CUDA 13.4"
+
+  - type: input
+    id: host
+    attributes:
+      label: CPU / RAM / OS
+      placeholder: "Xeon E5-2673 v3, 32 GB DDR4, Windows 10 19045"
+
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before posting
+      options:
+        - label: I am on the latest `main` or release, and I searched the existing issues and Discussions.
+          required: true
+        - label: I removed API keys and personal paths from the logs I pasted.
+          required: true

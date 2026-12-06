@@ -1,0 +1,23 @@
+cff-version: 1.2.0
+message: "If you use this work, cite it as below."
+type: software
+title: "Basalt 3060 12GB: Qwen4-35B-A3B on one RTX 3060 12GB"
+abstract: "An sm_86 Windows fork of the Basalt inference engine with one-card configs, a Qwen4 converter and measured numbers for a single RTX 3060 12 GB."
+authors:
+  - family-names: Gaisin
+    given-names: Ildar
+    alias: ildargiv
+    website: "https://github.com/ildargiv"
+repository-code: "https://github.com/ildargiv/basalt-3060-12gb"
+url: "https://ildargiv.github.io/basalt-3060-12gb/"
+license: MIT
+version: "0.6.2"
+date-released: "2026-12-04"
+keywords:
+  - basalt
+  - inference
+  - moe
+  - qwen
+  - rtx3060
+  - sm86
+  - windows
