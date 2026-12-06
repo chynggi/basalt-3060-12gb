@@ -1,5 +1,9 @@
 # Basalt 3060 12GB — Qwen4-35B-A3B on one RTX 3060 at 56–84 tok/s (MTP)
 
+[![ci](https://github.com/ildargiv/basalt-3060-12gb/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ildargiv/basalt-3060-12gb/actions/workflows/ci.yml)
+[![release](https://img.shields.io/github/v/release/ildargiv/basalt-3060-12gb)](https://github.com/ildargiv/basalt-3060-12gb/releases)
+[![model](https://img.shields.io/badge/Hugging%20Face-model%20pack-yellow)](https://huggingface.co/ildargiv/Qwen4-35B-A3B-Basalt-sm86-3060-12gb)
+
 **Short answer:** this is a turnkey, MIT-licensed fork of the [Basalt](https://github.com/jesdga95/basalt)
 inference engine for **one NVIDIA RTX 3060 12 GB** (Ampere, `sm_86`) with **32 GB of RAM** on Windows.
 With the MTP drafter (spec 2) it runs **Qwen4-35B-A3B Q4_K_M** at **56.1 tok/s** (conversation),
