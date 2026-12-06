@@ -100,7 +100,8 @@ powershell -ExecutionPolicy Bypass -File scripts\bench.ps1 `
   -Model "C:\Basalt\models\Qwen4-35B-A3B-UD-Q4_K_M.basalt"
 ```
 
-Prebuilt binaries: [release v0.6.2-sm86-win64](https://github.com/ildargiv/basalt-3060-12gb/releases/tag/v0.6.2-sm86-win64).
+Prebuilt binaries: [release v0.6.2-sm86-win64-r2](https://github.com/ildargiv/basalt-3060-12gb/releases/tag/v0.6.2-sm86-win64-r2)
+(the portable zip there has the engine, `serve/`, `configs/` and `scripts/` together).
 
 ## Known limits
 
