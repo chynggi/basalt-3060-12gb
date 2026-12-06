@@ -1,13 +1,30 @@
-build/
+# Build outputs
+build*/
+/bin/
 .venv/
-bin/
-models/
-*.basalt
-*.gguf
-*.log
-benchlogs/
-benchlogs_mtp/
-__pycache__/
-*.pyc
 .vs/
 CMakeUserPresets.json
+__pycache__/
+.pytest_cache/
+*.pyc
+
+# Model packs (only the repo root: src/models, serve/models, tests/models, docs/models
+# and include/basalt/models are source code and must stay tracked)
+/models/
+/packs/
+/mtp/
+*.basalt
+*.gguf
+
+# Local logs and benchmark dumps
+*.log
+logs/
+benchlogs/
+benchlogs_mtp/
+
+# Local caches and secrets
+cache/
+eval_results/
+.env
+.env.*
+.DS_Store
