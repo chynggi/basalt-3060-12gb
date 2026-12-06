@@ -24,10 +24,24 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
+      - name: Check the Cloudflare credentials
+        id: creds
+        env:
+          CLOUDFLARE_D1_TOKEN: ${{ secrets.CLOUDFLARE_D1_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          COMMUNITY_D1_ID: ${{ vars.COMMUNITY_D1_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_D1_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ] || [ -z "$COMMUNITY_D1_ID" ]; then
+            echo "::notice::Cloudflare D1 is not configured (CLOUDFLARE_D1_TOKEN, CLOUDFLARE_ACCOUNT_ID, COMMUNITY_D1_ID); the table keeps its last published state"
+            echo "run=no" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=yes" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           persist-credentials: false
       - name: Rebuild the D1 table
+        if: steps.creds.outputs.run == 'yes'
         env:
           CLOUDFLARE_D1_TOKEN: ${{ secrets.CLOUDFLARE_D1_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}

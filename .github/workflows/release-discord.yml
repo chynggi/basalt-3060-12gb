@@ -28,7 +28,7 @@ jobs:
           URL: ${{ github.event.release.html_url }}
           BODY: ${{ github.event.release.body }}
         run: |
-          if [ -z "$WEBHOOK" ]; then echo "::error::DISCORD_RELEASE_WEBHOOK is not set"; exit 1; fi
+          if [ -z "$WEBHOOK" ]; then echo "::notice::DISCORD_RELEASE_WEBHOOK is not set; skipping the announcement"; exit 0; fi
           # A manual run announces an existing release: the workflow file of a release event is the one at its tag, so an older release needs this.
           if [ -n "$TAG" ]; then
             rel=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json name,tagName,url,body)

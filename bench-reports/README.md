@@ -41,6 +41,7 @@ Per-GPU threads for raw runs, notes and quirks:
 | --- | --- | --- | --- | --- | --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
 | 2026-12-04 | RTX 3060 12GB (sm_86) | Xeon E5-2673 v3 (12C/24T, AVX2) | 32 GB DDR4 | Win10 19045 | 616.92 / CUDA 13.4 | Qwen4-35B-A3B UD-Q4_K_M | 0 | 43.9 | 51.9 | 51.5 | 2165 / 1920 | reference, n=1, 0% SSD spill |
 | 2026-12-04 | RTX 3060 12GB (sm_86) | Xeon E5-2673 v3 (12C/24T, AVX2) | 32 GB DDR4 | Win10 19045 | 616.92 / CUDA 13.4 | Qwen4-35B-A3B UD-Q4_K_M (MTP) | 2 | 56.1 | 83.6 | 61.3 | 2183 / 2005 | reference, n=1, 75-88% accept |
+| 2026-12-05 | RTX 3060 12GB (sm_86) | AMD Ryzen 5 5600 | 32 GB | Win10 | CUDA 13.5 | Qwen4-35B-A3B UD-Q4_K_M (MTP) | 2 | 69.0 | 100.0 | 68.0 | 2336 / n/a | community, n=1, [issue #10](https://github.com/ildargiv/basalt-3060-12gb/issues/10), 66.7-87.1% accept |
 
 ## What to include (so numbers are comparable)
 
