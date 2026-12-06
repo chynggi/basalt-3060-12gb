@@ -56,7 +56,7 @@
       <p class="lead">NVIDIA RTX 3060 12GB（Ampere、sm_86）1枚と 32GB メモリ向けの MIT フォークです。MTP（spec 2）で Windows 上 Qwen4-35B-A3B Q4_K_M を最大 83.6 tok/s（struct）/ 56.1 tok/s（conv）で実行し、SSD からの読み取りは 0% です。</p>
       <p class="cta">
         <a class="btn primary" href="https://github.com/ildargiv/basalt-3060-12gb">GitHub</a>
-        <a class="btn" href="https://github.com/ildargiv/basalt-3060-12gb/releases/tag/v0.6.2-sm86-win64">Release v0.6.2</a>
+        <a class="btn" href="https://github.com/ildargiv/basalt-3060-12gb/releases/tag/v0.6.2-sm86-win64-r2">Release v0.6.2-r2</a>
         <a class="btn ghost" href="https://github.com/ildargiv/basalt-3060-12gb/blob/main/docs/3060-12gb-windows.md">Docs</a>
       </p>
       <ul class="stats">
@@ -65,6 +65,11 @@
         <li class="stat"><b>2,183</b><small>prefill 16K &middot; tok/s</small></li>
         <li class="stat"><b>0%</b><small>SSD &middot; decode</small></li>
       </ul>
+
+      <figure class="bench">
+        <img src="../assets/rtx3060-12gb.jpg" alt="ASUS GeForce RTX 3060 12 GB" width="1050" height="1400" loading="lazy">
+        <figcaption>テスト環境：ASUS GeForce RTX 3060 12 GB（sm_86、170 W）、Intel Xeon E5-2673 v3、32 GB DDR4、Windows 10。</figcaption>
+      </figure>
     </div>
 
     <section id="what">
@@ -125,7 +130,7 @@ bin\basalt-bench.exe --model models\Qwen4-35B-A3B-UD-Q4_K_M.basalt -t conv,struc
       <ul class="links">
     <li><a href="https://huggingface.co/ildargiv/Qwen4-35B-A3B-Basalt-sm86-3060-12gb">Hugging Face: ready .basalt model pack (33.65 GB)</a></li>
     <li><a href="https://github.com/ildargiv/basalt-3060-12gb">GitHub: ildargiv/basalt-3060-12gb</a></li>
-    <li><a href="https://github.com/ildargiv/basalt-3060-12gb/releases/tag/v0.6.2-sm86-win64">Windows x64 release v0.6.2-sm86-win64</a></li>
+    <li><a href="https://github.com/ildargiv/basalt-3060-12gb/releases/tag/v0.6.2-sm86-win64-r2">Windows x64 release v0.6.2-sm86-win64-r2</a></li>
     <li><a href="https://github.com/ildargiv/rtx3060-strata-tuning">Benchmark flight log (raw data)</a></li>
     <li><a href="https://github.com/ildargiv/basalt-3060-12gb/blob/main/docs/3060-12gb-windows.md">Build guide: docs/3060-12gb-windows.md</a></li>
     <li><a href="https://github.com/ildargiv/basalt-3060-12gb/blob/main/BENCHMARKS.md">Benchmarks: BENCHMARKS.md</a></li>
@@ -159,7 +164,7 @@ bin\basalt-bench.exe --model models\Qwen4-35B-A3B-UD-Q4_K_M.basalt -t conv,struc
 <footer>
   <div class="wrap">
     <p>このページの正典は英語版です。</p>
-    <p>MIT &middot; 2026-12-04 &middot; <a href="https://github.com/ildargiv/basalt-3060-12gb">github.com/ildargiv/basalt-3060-12gb</a></p>
+    <p>MIT &middot; 2026-12-06 &middot; <a href="https://github.com/ildargiv/basalt-3060-12gb">github.com/ildargiv/basalt-3060-12gb</a></p>
   </div>
 </footer>
 </body>

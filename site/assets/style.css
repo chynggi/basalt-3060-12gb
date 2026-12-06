@@ -66,3 +66,7 @@ footer{border-top:1px solid var(--line);margin-top:1.6rem;padding:1.4rem 0 2.4re
 footer p{margin:.3rem 0}
 @media (max-width:640px){main{padding-top:1.4rem}.stats{grid-template-columns:repeat(2,1fr)}.cta .btn{flex:1 1 auto;justify-content:center}}
 @media (prefers-reduced-motion:no-preference){html{scroll-behavior:smooth}}
+
+figure.bench{margin:1.6rem 0 .2rem;max-width:340px}
+figure.bench img{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:14px}
+figure.bench figcaption{color:var(--mut);font-size:.86rem;margin-top:.5rem}
