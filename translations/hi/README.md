@@ -34,7 +34,7 @@
 ## लिंक
 
 - [GitHub](https://github.com/ildargiv/basalt-3060-12gb)
-- [Windows x64 release](https://github.com/ildargiv/basalt-3060-12gb/releases/tag/v0.6.2-sm86-win64)
+- [Windows x64 release](https://github.com/ildargiv/basalt-3060-12gb/releases/tag/v0.6.2-sm86-win64-r2)
 - [Benchmark flight log](https://github.com/ildargiv/rtx3060-strata-tuning)
 
 *इस पृष्ठ का आधिकारिक संस्करण अंग्रेज़ी है।*

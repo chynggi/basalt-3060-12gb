@@ -34,7 +34,7 @@
 ## Links
 
 - [GitHub](https://github.com/ildargiv/basalt-3060-12gb)
-- [Windows x64 release](https://github.com/ildargiv/basalt-3060-12gb/releases/tag/v0.6.2-sm86-win64)
+- [Windows x64 release](https://github.com/ildargiv/basalt-3060-12gb/releases/tag/v0.6.2-sm86-win64-r2)
 - [Benchmark flight log](https://github.com/ildargiv/rtx3060-strata-tuning)
 
 *A versão canônica desta página é a em inglês.*

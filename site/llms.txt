@@ -13,13 +13,13 @@
 - Prefill 4096: 1177 tok/s engine / 1093 wall; prefill 16384: 2183 / 2005.
 - Expert placement during decode: VRAM 7.4 GiB (39%), page-locked RAM 11.4 GiB (61%), SSD 0%.
 - License: MIT. Model weights are not distributed; the Qwen4 weights are Apache-2.0.
-- Date of measurements: 2026-12-04. Method: basalt-bench engine timings, --spec 0 / --spec 2 (MTP), kv int8, n=1.
+- Date of measurements: 2026-12-06. Method: basalt-bench engine timings, --spec 0 / --spec 2 (MTP), kv int8, n=1.
 
 ## Canonical URLs
 
 - Home (English): https://ildargiv.github.io/basalt-3060-12gb/
 - Source: https://github.com/ildargiv/basalt-3060-12gb
-- Release: https://github.com/ildargiv/basalt-3060-12gb/releases/tag/v0.6.2-sm86-win64
+- Release: https://github.com/ildargiv/basalt-3060-12gb/releases/tag/v0.6.2-sm86-win64-r2
 - Raw benchmark data: https://github.com/ildargiv/rtx3060-strata-tuning
 
 ## Cite as

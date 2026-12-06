@@ -17,14 +17,35 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SITE = os.path.join(ROOT, "site")
 BASE = os.environ.get("SITE_BASE_URL", "https://ildargiv.github.io/basalt-3060-12gb").rstrip("/")
 REPO = "https://github.com/ildargiv/basalt-3060-12gb"
-RELEASE = REPO + "/releases/tag/v0.6.2-sm86-win64"
+RELEASE = REPO + "/releases/tag/v0.6.2-sm86-win64-r2"
 BENCH_LOG = "https://github.com/ildargiv/rtx3060-strata-tuning"
-DATE = "2026-12-04"
+DATE = "2026-12-06"
+PUBLISHED = "2026-12-04"   # when the site and the numbers first went out
 
 OG = {
     "en": "en_US", "zh-Hans": "zh_CN", "hi": "hi_IN", "es": "es_ES", "ar": "ar_AR",
     "pt": "pt_BR", "ru": "ru_RU", "ja": "ja_JP", "fr": "fr_FR", "de": "de_DE",
     "id": "id_ID", "bn": "bn_IN", "ur": "ur_PK", "ko": "ko_KR", "tr": "tr_TR", "vi": "vi_VN",
+}
+
+# The test-bench photo's caption, in each language (the photo itself is assets/rtx3060-12gb.jpg).
+BENCH = {
+    "en": "Test bench: ASUS GeForce RTX 3060 12 GB (sm_86, 170 W), Intel Xeon E5-2673 v3, 32 GB DDR4, Windows 10.",
+    "ar": "منصة الاختبار: ASUS GeForce RTX 3060 12 GB (sm_86، 170 واط)، Intel Xeon E5-2673 v3، 32 غيغابايت DDR4، Windows 10.",
+    "bn": "টেস্ট বেঞ্চ: ASUS GeForce RTX 3060 12 GB (sm_86, 170 W), Intel Xeon E5-2673 v3, 32 GB DDR4, Windows 10।",
+    "de": "Testaufbau: ASUS GeForce RTX 3060 12 GB (sm_86, 170 W), Intel Xeon E5-2673 v3, 32 GB DDR4, Windows 10.",
+    "es": "Banco de pruebas: ASUS GeForce RTX 3060 12 GB (sm_86, 170 W), Intel Xeon E5-2673 v3, 32 GB DDR4, Windows 10.",
+    "fr": "Banc de test : ASUS GeForce RTX 3060 12 GB (sm_86, 170 W), Intel Xeon E5-2673 v3, 32 Go DDR4, Windows 10.",
+    "hi": "टेस्ट बेंच: ASUS GeForce RTX 3060 12 GB (sm_86, 170 W), Intel Xeon E5-2673 v3, 32 GB DDR4, Windows 10।",
+    "id": "Meja uji: ASUS GeForce RTX 3060 12 GB (sm_86, 170 W), Intel Xeon E5-2673 v3, 32 GB DDR4, Windows 10.",
+    "ja": "テスト環境：ASUS GeForce RTX 3060 12 GB（sm_86、170 W）、Intel Xeon E5-2673 v3、32 GB DDR4、Windows 10。",
+    "ko": "테스트 벤치: ASUS GeForce RTX 3060 12 GB(sm_86, 170 W), Intel Xeon E5-2673 v3, 32 GB DDR4, Windows 10.",
+    "pt": "Bancada de testes: ASUS GeForce RTX 3060 12 GB (sm_86, 170 W), Intel Xeon E5-2673 v3, 32 GB DDR4, Windows 10.",
+    "ru": "Тестовый стенд: ASUS GeForce RTX 3060 12 GB (sm_86, 170 Вт), Intel Xeon E5-2673 v3, 32 ГБ DDR4, Windows 10.",
+    "tr": "Test düzeneği: ASUS GeForce RTX 3060 12 GB (sm_86, 170 W), Intel Xeon E5-2673 v3, 32 GB DDR4, Windows 10.",
+    "ur": "ٹیسٹ بینچ: ASUS GeForce RTX 3060 12 GB (sm_86، 170 W)، Intel Xeon E5-2673 v3، 32 GB DDR4، Windows 10۔",
+    "vi": "Bàn thử: ASUS GeForce RTX 3060 12 GB (sm_86, 170 W), Intel Xeon E5-2673 v3, 32 GB DDR4, Windows 10.",
+    "zh-Hans": "测试平台：ASUS GeForce RTX 3060 12 GB（sm_86，170 W）、Intel Xeon E5-2673 v3、32 GB DDR4、Windows 10。",
 }
 
 # Numbers are identical in every language (they are measurements, not prose).
@@ -516,6 +537,9 @@ details p{color:var(--mut);margin:.6rem 0 .1rem}
 .langs{list-style:none;padding:0;display:flex;flex-wrap:wrap;gap:.4rem;margin:0}
 .langs a{display:inline-block;font-size:.86rem;text-decoration:none;color:var(--fg);background:var(--card2);border:1px solid var(--line);border-radius:999px;padding:.3rem .72rem}
 .langs a:hover{border-color:var(--acc)}
+figure.bench{margin:1.6rem 0 .2rem;max-width:340px}
+figure.bench img{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:14px}
+figure.bench figcaption{color:var(--mut);font-size:.86rem;margin-top:.5rem}
 footer{border-top:1px solid var(--line);margin-top:1.6rem;padding:1.4rem 0 2.4rem;color:var(--mut);font-size:.88rem}
 footer p{margin:.3rem 0}
 @media (max-width:640px){main{padding-top:1.4rem}.stats{grid-template-columns:repeat(2,1fr)}.cta .btn{flex:1 1 auto;justify-content:center}}
@@ -561,7 +585,7 @@ def page(code):
     links = [
         ('Hugging Face: ready .basalt model pack (33.65 GB)', 'https://huggingface.co/ildargiv/Qwen4-35B-A3B-Basalt-sm86-3060-12gb'),
         ('GitHub: ildargiv/basalt-3060-12gb', REPO),
-        ('Windows x64 release v0.6.2-sm86-win64', RELEASE),
+        ('Windows x64 release v0.6.2-sm86-win64-r2', RELEASE),
         ('Benchmark flight log (raw data)', BENCH_LOG),
         ('Build guide: docs/3060-12gb-windows.md', REPO + '/blob/main/docs/3060-12gb-windows.md'),
         ('Benchmarks: BENCHMARKS.md', REPO + '/blob/main/BENCHMARKS.md'),
@@ -621,7 +645,7 @@ def page(code):
                 "description": "Engine timings for Qwen4-35B-A3B Q4_K_M on one RTX 3060 12GB with 32GB RAM.",
                 "creator": {"@type": "Person", "name": "Ildar Gaisin", "url": "https://github.com/ildargiv"},
                 "license": "https://opensource.org/licenses/MIT",
-                "datePublished": DATE,
+                "datePublished": PUBLISHED,
                 "isAccessibleForFree": True,
                 "variableMeasured": ["decode tok/s", "prefill tok/s"],
                 "url": BENCH_LOG,
@@ -681,7 +705,7 @@ def page(code):
       <p class="lead">%(lead)s</p>
       <p class="cta">
         <a class="btn primary" href="%(repo)s">GitHub</a>
-        <a class="btn" href="%(release)s">Release v0.6.2</a>
+        <a class="btn" href="%(release)s">Release v0.6.2-r2</a>
         <a class="btn ghost" href="%(docs)s">Docs</a>
       </p>
       <ul class="stats">
@@ -690,6 +714,11 @@ def page(code):
         <li class="stat"><b>2,183</b><small>prefill 16K &middot; tok/s</small></li>
         <li class="stat"><b>0%%</b><small>SSD &middot; decode</small></li>
       </ul>
+
+      <figure class="bench">
+        <img src="%(rel)sassets/rtx3060-12gb.jpg" alt="ASUS GeForce RTX 3060 12 GB" width="1050" height="1400" loading="lazy">
+        <figcaption>%(bench)s</figcaption>
+      </figure>
     </div>
 
     <section id="what">
@@ -752,7 +781,7 @@ bin\\basalt-bench.exe --model models\\Qwen4-35B-A3B-UD-Q4_K_M.basalt -t conv,str
 <footer>
   <div class="wrap">
     <p>%(canon)s</p>
-    <p>MIT &middot; 2026-12-04 &middot; <a href="%(repo)s">github.com/ildargiv/basalt-3060-12gb</a></p>
+    <p>MIT &middot; %(date)s &middot; <a href="%(repo)s">github.com/ildargiv/basalt-3060-12gb</a></p>
   </div>
 </footer>
 </body>
@@ -767,6 +796,7 @@ bin\\basalt-bench.exe --model models\\Qwen4-35B-A3B-UD-Q4_K_M.basalt -t conv,str
         links=links_html, canon=e(d["canon"]), repo=e(REPO), release=e(RELEASE),
         docs=e(REPO + "/blob/main/docs/3060-12gb-windows.md"),
         stat_vram=e(STAT_VRAM[code]), quick_h=e(QUICK_H[code]), langs=langs_html,
+        bench=e(BENCH[code]), date=DATE,
     )
 
 
@@ -818,18 +848,18 @@ def llms():
 
 > MIT fork of the Basalt inference engine for one NVIDIA RTX 3060 12GB (Ampere, sm_86)
 > with 32GB of RAM, on Windows. Runs Qwen4-35B-A3B Q4_K_M at up to 83.6 tok/s decode (MTP spec 2).
-> English is canonical; 15 translations are listed at the end.
+> English is canonical; %(n)d translations are listed at the end.
 
 ## Key facts
 
 - Engine: Basalt 0.6.2, self-built with MSVC 19.44 and CUDA 13.0.48 for sm_86.
 - Lineage: jesdga95/basalt -> giocom/basalt-3060X2 (branch sm86-rtx3060, commit 6b354c3) -> this fork.
-- Model: Qwen4-35B-A3B UD-Q4_K_M converted to .basalt, 33.37 GiB, 12 sections.
+- Model: Qwen4-35B-A3B UD-Q4_K_M converted to .basalt. Base pack 33.37 GiB, 12 sections; MTP pack 33.65 GiB, 15 sections.
 - Decode with MTP spec 2 (sweet spot): conv 56.1 tok/s, struct 83.6 tok/s, prose 61.3 tok/s. Baseline spec 0: 43.9 / 51.9 / 51.5 tok/s.
 - Prefill 4096: 1177 tok/s engine / 1093 wall; prefill 16384: 2183 / 2005.
 - Expert placement during decode: VRAM 7.4 GiB (39%%), page-locked RAM 11.4 GiB (61%%), SSD 0%%.
 - License: MIT. Model weights are not distributed; the Qwen4 weights are Apache-2.0.
-- Date of measurements: 2026-12-04. Method: basalt-bench engine timings, --spec 0 / --spec 2 (MTP), kv int8, n=1.
+- Date of measurements: %(date)s. Method: basalt-bench engine timings, --spec 0 / --spec 2 (MTP), kv int8, n=1.
 
 ## Canonical URLs
 
@@ -845,7 +875,7 @@ Ildar Gaisin, "Basalt 3060 12GB: Qwen4-35B-A3B on one RTX 3060 12GB", 2026, %(re
 ## Translations
 
 %(langs)s
-""" % dict(base=BASE, repo=REPO, release=RELEASE, bench=BENCH_LOG,
+""" % dict(base=BASE, repo=REPO, release=RELEASE, bench=BENCH_LOG, date=DATE, n=len(ORDER) - 1,
            rows=rows, langs=", ".join("%s (%s/%s/)" % (LANG[c]["name"], BASE, c) for c in ORDER if c != "en"))
 
 
@@ -869,6 +899,7 @@ def main():
     os.makedirs(os.path.join(SITE, "assets"))
     with open(os.path.join(SITE, "assets", "style.css"), "w", encoding="utf-8") as f:
         f.write(CSS)
+    shutil.copy(os.path.join(ROOT, "assets", "rtx3060-12gb.jpg"), os.path.join(SITE, "assets", "rtx3060-12gb.jpg"))
     with open(os.path.join(SITE, "index.html"), "w", encoding="utf-8") as f:
         f.write(page("en"))
     for c in ORDER:
