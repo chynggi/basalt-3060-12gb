@@ -8,14 +8,18 @@ packages what one 12 GB card with 32 GB of RAM actually needs.
 ```
 jesdga95/basalt            (upstream, MIT, Blackwell sm_120)
         │
-        └── giocom/basalt-3060X2   branch sm86-rtx3060 @ 6b354c3
+        └── giocom/basalt-3060X2   forked at sm86-rtx3060 @ 6b354c3, synced with main @ 35e4f25e7
                     │              (sm_86 port, validated on 2× 3060 + 125 GB, Linux/Docker)
                     │
                     └── this fork: basalt-3060-12gb
                                    (1× 3060 + 32 GB, native Windows MSVC, Qwen4-35B-A3B)
 ```
 
-Engine version in the tree: **Basalt 0.6.2**.
+Engine version in the tree: **Basalt 0.7.2**.
+
+The first commit was a snapshot without history. `giocom/main` was merged with 6b354c3 as the
+merge base, so later syncs are a plain `git merge giocom/main` after
+`git remote add giocom https://github.com/giocom/basalt-3060X2`.
 
 ## What this fork adds
 
