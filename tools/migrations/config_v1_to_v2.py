@@ -15,10 +15,10 @@ from pathlib import Path
 
 VERSION = 2
 # stays with the model: its identity, what it costs and how it answers
-ENTRY_KEYS = {"model", "alias", "gpu", "gpu-mode", "gpu-share", "vision", "parallel", "max-running", "kv-pool", "slot-full-context",
+ENTRY_KEYS = {"model", "alias", "gpu", "gpu-mode", "gpu-share", "vision", "vision-exe", "media-cache", "max-running", "kv-pool", "slot-full-context",
               "max-context", "kv", "temperature", "top-p", "top-k", "min-p", "presence-penalty",
               "frequency-penalty", "repetition-penalty", "penalty-last-n", "seed", "reasoning-effort",
-              "reasoning-budget-tokens", "thinking-loop-tokens", "answer-room", "grammar", "fit-max-tokens",
+              "reasoning-budget-tokens", "thinking-loop-tokens", "thinking-max-codeblocks", "answer-room", "grammar", "fit-max-tokens",
               "video-max-tokens"}
 # server options that apply per model and leave "server"
 MODEL_OPTIONS = ENTRY_KEYS | {"idle-sleep", "idle-unload", "min-free-vram-mib"}
@@ -73,9 +73,6 @@ def main(argv=None) -> int:
     except (OSError, ValueError) as e:
         print(f"{a.config}: {e}", file=sys.stderr)
         return 2
-    if "parallel" in new["models"][0]:
-        print(f"{a.config}: \"parallel\" kept: a model whose slots come from its KV pool refuses it at start, so drop it "
-              "for such a model (\"max-running\" caps its slots)", file=sys.stderr)
     text = json.dumps(new, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
     if not a.output:
         sys.stdout.write(text)

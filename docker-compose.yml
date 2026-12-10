@@ -17,14 +17,15 @@ services:
     ports:
       - "${BASALT_PORT:-8080}:8080"
     volumes:
-      - ${MODELS_DIR:-/mnt2/adamant/models}:/models:ro
+      - ${MODELS_DIR:-/mnt2/basalt/models}:/models:ro
       - ./basalt_config.json:/data/basalt_config.json:ro
+      - ./data/control-vectors:/data/control-vectors:ro
       - ./cache:/data/.cache/basalt
     environment:
       - NVIDIA_VISIBLE_DEVICES=all
       - NVIDIA_DRIVER_CAPABILITIES=compute,utility
       - API_KEY=${API_KEY:-}
-      - MODEL=${MODEL:-Qwen3.8-FN-NVFP4-DQ8}
+      - MODEL=${MODEL:-Qwen3.8-FN-UD-Q4_K_XL}
       - MODEL_ALIAS=${MODEL_ALIAS:-qwen3.8-flash-next}
       - GPU_MODE=${GPU_MODE:-peer}
       - GPU_SHARE=${GPU_SHARE:-}
@@ -34,8 +35,18 @@ services:
       - KV_CACHE=${KV_CACHE:-int8}
       - SPEC=${SPEC:-MTP}
       - DRAFT_TOKENS=${DRAFT_TOKENS:-7}
+      - DRAFTER=${DRAFTER:-}
       - VISION=${VISION:-ON}
       - PLE_IO=${PLE_IO:-}
+      - HANJA_FILTER=${HANJA_FILTER:-OFF}
+      - HANJA_PENALTY=${HANJA_PENALTY:-5.0}
+      - REFUSAL=${REFUSAL:-OFF}
+      - REFUSAL_SCALE=${REFUSAL_SCALE:-1.0}
+      - REFUSAL_VECTOR=${REFUSAL_VECTOR:-}
+      - FIT_MAX_TOKENS=${FIT_MAX_TOKENS:-ON}
+      - THINKING_LOOP_TOKENS=${THINKING_LOOP_TOKENS:-64}
+      - FORCE_CALL_ON_REOPEN=${FORCE_CALL_ON_REOPEN:-ON}
+      - CACHE_EVICTION=${CACHE_EVICTION:-value}
     entrypoint:
       - /bin/sh
       - -c
@@ -49,7 +60,7 @@ services:
                 v = v.split("#", 1)[0]
             return v.strip()
 
-        m = env_clean("MODEL", "Qwen3.8-FN-NVFP4-DQ8")
+        m = env_clean("MODEL", "Qwen3.8-FN-UD-Q4_K_XL")
         if not m.endswith(".basalt"):
             m += ".basalt"
         alias = env_clean("MODEL_ALIAS", "")
@@ -61,8 +72,18 @@ services:
         kv_cache = env_clean("KV_CACHE", "int8").lower()
         spec_mode = env_clean("SPEC", "MTP").upper()
         draft_toks = int(env_clean("DRAFT_TOKENS", "7") or "0")
+        drafter = env_clean("DRAFTER", "").lower()
         vision_raw = env_clean("VISION", "ON").upper()
         ple_io = env_clean("PLE_IO", "").lower()
+        hanja_raw = env_clean("HANJA_FILTER", "OFF").upper()
+        hanja_pen = env_clean("HANJA_PENALTY", "5.0") or "5.0"
+        refusal_raw = env_clean("REFUSAL", "OFF").upper()
+        refusal_scale = env_clean("REFUSAL_SCALE", "1.0") or "1.0"
+        refusal_vec = env_clean("REFUSAL_VECTOR", "")
+        fit_max_raw = env_clean("FIT_MAX_TOKENS", "ON").upper()
+        think_loop = int(env_clean("THINKING_LOOP_TOKENS", "64") or "64")
+        cache_evict = env_clean("CACHE_EVICTION", "value").lower()
+        fcr_raw = env_clean("FORCE_CALL_ON_REOPEN", "ON").upper()
 
         with open("/data/basalt_config.json") as f:
             cfg = json.load(f)
@@ -79,13 +100,14 @@ services:
             mdl["gpu-share"] = gpu_share
         else:
             mdl.pop("gpu-share", None)
-        mdl["parallel"] = par
         mdl["max-context"] = max_len
         if kv_cache:
             mdl["kv"] = kv_cache
 
         is_qwen_fn = "qwen3.8-fn" in m.lower() or "flash-next" in m.lower()
         is_qwen4 = "qwen4" in m.lower()
+        mdl.pop("parallel", None)
+        mdl["max-running"] = par
         is_qwen_27b = "27b" in m.lower() or "qwen35" in m.lower()
         if not (is_qwen_fn or is_qwen4):
             # Drop qwen4exp-specific engine flags for other architectures
@@ -99,6 +121,11 @@ services:
             eng["kv-resident"] = kv_res
         else:
             eng.pop("kv-resident", None)
+
+        if drafter in ("mtp", "dflash2", "dmtp"):
+            eng["drafter"] = drafter
+        else:
+            eng.pop("drafter", None)
 
         if spec_mode in ("OFF", "NONE", "0", "FALSE"):
             eng["spec"] = 0
@@ -114,22 +141,60 @@ services:
         else:
             mdl.pop("vision", None)
 
+        for k in ("control-vector", "control-vector-scaled", "control-vector-layer-range", "cvec-mode", "cvec-dir"):
+            eng.pop(k, None)
+        refusal_on = (is_qwen_fn or is_qwen4) and refusal_raw in ("ON", "TRUE", "1")
+        refusal_range = [12, 29] if is_qwen4 else [4, 44]
+        if refusal_on:
+            vec_name = refusal_vec or (
+                "Qwen4-35B-A3B-refusal-projection.unit.gguf" if is_qwen4
+                else "Qwen3.8-Flash-Next-experimental-speed-projection.gguf"
+            )
+            if vec_name.startswith("/"):
+                vec_path = vec_name
+            elif os.path.exists("/models/" + vec_name):
+                vec_path = "/models/" + vec_name
+            else:
+                vec_path = "/data/control-vectors/" + vec_name
+            eng["control-vector-scaled"] = f"{vec_path}:{refusal_scale}"
+            eng["control-vector-layer-range"] = refusal_range
+            eng["cvec-mode"] = "project"
+            eng["cvec-dir"] = "per-layer"
+
+        mdl["fit-max-tokens"] = fit_max_raw in ("ON", "TRUE", "1")
+        mdl["thinking-loop-tokens"] = think_loop
+        if cache_evict in ("lru", "value"):
+            eng["conversation-cache-eviction"] = cache_evict
+
         with open("/tmp/basalt_config.json", "w") as f:
             json.dump(cfg, f, indent=2)
 
         alias_str = mdl.get("alias", "-")
+        hanja_str = ("ON(-" + hanja_pen + ")") if hanja_raw in ("ON", "TRUE", "1") else "OFF"
+        refusal_str = f"ON(project,scale={refusal_scale},{refusal_range[0]}..{refusal_range[1]})" if refusal_on else "OFF"
         print(
             f"[entrypoint] model=/models/{m} alias={alias_str} gpu-mode={gpu_mode} parallel={par} "
             f"max-context={max_len} kv={kv_cache} spec={spec_mode}(win={eng.get("spec", "default")}) "
-            f"vision={mdl.get("vision", "off")} ple-io={eng.get("ple-io", "direct")}",
+            f"vision={mdl.get("vision", "off")} ple-io={eng.get("ple-io", "direct")} drafter={eng.get("drafter", "auto")} hanja={hanja_str} refusal={refusal_str} "
+            f"fit-max={fit_max_raw} think-loop={think_loop} force-call={fcr_raw} evict={cache_evict}",
             flush=True,
         )
         '
         CLEAN_KEY=$(printf '%s' "$$API_KEY" | sed 's/#.*//' | tr -d '[:space:]')
+        CLEAN_HF=$(printf '%s' "$$HANJA_FILTER" | sed 's/#.*//' | tr -d '[:space:]' | tr '[:lower:]' '[:upper:]')
+        CLEAN_HP=$(printf '%s' "$$HANJA_PENALTY" | sed 's/#.*//' | tr -d '[:space:]')
+        CLEAN_FCR=$(printf '%s' "$$FORCE_CALL_ON_REOPEN" | sed 's/#.*//' | tr -d '[:space:]' | tr '[:lower:]' '[:upper:]')
+        HF_ARGS=""
+        if [ "$$CLEAN_FCR" = "ON" ] || [ "$$CLEAN_FCR" = "TRUE" ] || [ "$$CLEAN_FCR" = "1" ]; then
+          HF_ARGS="$$HF_ARGS --force-call-on-reopen"
+        fi
+        if [ "$$CLEAN_HF" = "ON" ] || [ "$$CLEAN_HF" = "TRUE" ] || [ "$$CLEAN_HF" = "1" ]; then
+          HF_ARGS="$$HF_ARGS --hanja-filter --hanja-penalty $${CLEAN_HP:-5.0}"
+        fi
         if [ -n "$$CLEAN_KEY" ]; then
-          exec /opt/basalt/bin/basalt serve --config /tmp/basalt_config.json --host 0.0.0.0 --api-key "$$CLEAN_KEY"
+          exec /opt/basalt/bin/basalt serve --config /tmp/basalt_config.json --host 0.0.0.0 --api-key "$$CLEAN_KEY" $$HF_ARGS
         else
-          exec /opt/basalt/bin/basalt serve --config /tmp/basalt_config.json --host 0.0.0.0
+          exec /opt/basalt/bin/basalt serve --config /tmp/basalt_config.json --host 0.0.0.0 $$HF_ARGS
         fi
     deploy:
       resources:

@@ -15,7 +15,9 @@ ARG BASALT_MODELS=all
 FROM nvidia/cuda:${CUDA_TAG}-devel-ubuntu24.04 AS builder
 
 ARG CUDA_ARCH
-ARG BASALT_MODELS
+# Models built into the image (cmake -DBASALT_MODELS): "all" builds every model; a semicolon list of
+# architecture ids from BASALT_BUILTIN_MODELS (see cmake/models.cmake) builds only those, for hosts that serve a subset.
+ARG BASALT_MODELS=all
 ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update \
@@ -29,7 +31,7 @@ COPY . /opt/basalt/
 RUN cmake -S . -B build -G Ninja \
         -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_CUDA_ARCHITECTURES=${CUDA_ARCH} \
-        -DBASALT_MODELS=${BASALT_MODELS} \
+        -DBASALT_MODELS="${BASALT_MODELS}" \
     && cmake --build build -j"$(nproc)" \
     && python3 -m venv .venv \
     && .venv/bin/pip install --no-cache-dir -r requirements.txt
@@ -39,10 +41,12 @@ FROM nvidia/cuda:${CUDA_TAG}-runtime-ubuntu24.04
 
 ENV DEBIAN_FRONTEND=noninteractive
 
+# The base already carries the CUDA runtime and cuBLAS, the only CUDA libraries
+# the engine links. python3 is what the venv's python points at; the FFmpeg
+# libraries are loaded at run time for video input.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-                libavformat60 libavcodec60 libavutil58 libswscale7 \
-        ca-certificates curl python3 \
+        ca-certificates curl libavcodec60 libavformat60 libavutil58 libswscale7 python3 \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /opt/basalt
