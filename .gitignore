@@ -28,3 +28,4 @@ eval_results/
 .env
 .env.*
 .DS_Store
+/data/q4lp/
