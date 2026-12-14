@@ -1,25 +1,28 @@
 # Basalt 3060 12GB
 
 > MIT fork of the Basalt inference engine for one NVIDIA RTX 3060 12GB (Ampere, sm_86)
-> with 32GB of RAM, on Windows. Runs Qwen4-35B-A3B Q4_K_M at up to 83.6 tok/s decode (MTP spec 2).
+> with 32GB of RAM, on Windows and Linux. Runs Qwen4-35B-A3B Q4_K_M at up to 83.6 tok/s decode
+> on Windows (MTP spec 2) and 117 tok/s struct on Linux (MTP spec 8).
 > English is canonical; 24 translations are listed at the end.
 
 ## Key facts
 
-- Engine: Basalt 0.6.2, self-built with MSVC 19.44 and CUDA 13.0.48 for sm_86.
+- Engine: Basalt 0.6.2, self-built for sm_86: MSVC 19.44 + CUDA 13.0.48 on Windows, gcc 16 + CUDA 13.5 on Linux.
 - Lineage: jesdga95/basalt -> giocom/basalt-3060X2 (branch sm86-rtx3060, commit 6b354c3) -> this fork.
 - Model: Qwen4-35B-A3B UD-Q4_K_M converted to .basalt. Base pack 33.37 GiB, 12 sections; MTP pack 33.65 GiB, 15 sections.
-- Decode with MTP spec 2 (sweet spot): conv 56.1 tok/s, struct 83.6 tok/s, prose 61.3 tok/s. Baseline spec 0: 43.9 / 51.9 / 51.5 tok/s.
-- Prefill 4096: 1177 tok/s engine / 1093 wall; prefill 16384: 2183 / 2005.
+- Windows decode, MTP spec 2 (sweet spot): conv 56.1 tok/s, struct 83.6 tok/s, prose 61.3 tok/s. Baseline spec 0: 43.9 / 51.9 / 51.5 tok/s.
+- Linux decode (CUDA 13.5, second host): spec 3 conv 64, struct 93, prose 63 tok/s; spec 8 struct 117 tok/s.
+- Prefill 4096: 1177 tok/s engine / 1093 wall; prefill 16384: 2183 / 2005 on Windows, 2632 on Linux (spec 3).
 - Expert placement during decode: VRAM 7.4 GiB (39%), page-locked RAM 11.4 GiB (61%), SSD 0%.
 - License: MIT. Model weights are not distributed; the Qwen4 weights are Apache-2.0.
-- Date of measurements: 2026-12-06. Method: basalt-bench engine timings, --spec 0 / --spec 2 (MTP), kv int8, n=1.
+- Date of measurements: 2026-12-11. Method: basalt-bench engine timings, kv int8, n=1; Windows at spec 0 / spec 2, Linux at spec 2-8.
 
 ## Canonical URLs
 
 - Home (English): https://ildargiv.github.io/basalt-3060-12gb/
 - Source: https://github.com/ildargiv/basalt-3060-12gb
-- Release: https://github.com/ildargiv/basalt-3060-12gb/releases/tag/v0.6.2-sm86-win64-r2
+- Release (Windows): https://github.com/ildargiv/basalt-3060-12gb/releases/tag/v0.6.2-sm86-win64-r2
+- Release (Linux): https://github.com/ildargiv/basalt-3060-12gb/releases/tag/v0.6.2-sm86-linux64
 - Raw benchmark data: https://github.com/ildargiv/rtx3060-strata-tuning
 
 ## Cite as

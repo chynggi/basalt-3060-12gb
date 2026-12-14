@@ -322,9 +322,14 @@ std::string default_engine(const std::string& self, const std::string& built) {
 
 std::string default_fixtures(const std::string& root, const std::string& built) {
     std::error_code ec;
-    if (!root.empty() && std::filesystem::is_directory(std::filesystem::path(root) / "data" / "bench", ec))
-        return (std::filesystem::path(root) / "data" / "bench").string();
-    return built;
+    const std::filesystem::path shipped = std::filesystem::path(root) / "data" / "bench";
+    if (!root.empty() && std::filesystem::is_directory(shipped, ec))
+        return shipped.string();
+    // The build-time path is a developer fallback only: a release built on another machine must not report a path
+    // there. Without it the install's own data/bench is named, so the error points at the tree the user unpacked.
+    if (!built.empty() && std::filesystem::is_directory(built, ec))
+        return built;
+    return root.empty() ? built : shipped.string();
 }
 
 std::string community_refusal(const std::vector<std::string>& extra, const std::string& plan_answer) {

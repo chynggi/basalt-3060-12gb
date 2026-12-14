@@ -18,8 +18,9 @@ SITE = os.path.join(ROOT, "site")
 BASE = os.environ.get("SITE_BASE_URL", "https://ildargiv.github.io/basalt-3060-12gb").rstrip("/")
 REPO = "https://github.com/ildargiv/basalt-3060-12gb"
 RELEASE = REPO + "/releases/tag/v0.6.2-sm86-win64-r2"
+LINUX_RELEASE = REPO + "/releases/tag/v0.6.2-sm86-linux64"
 BENCH_LOG = "https://github.com/ildargiv/rtx3060-strata-tuning"
-DATE = "2026-12-06"
+DATE = "2026-12-11"
 PUBLISHED = "2026-12-04"   # when the site and the numbers first went out
 
 OG = {
@@ -67,24 +68,29 @@ ROWS = [
     ("conv (baseline spec 0)", "43.9", "1,048 tokens"),
     ("prefill 4096", "1,177 / 1,093", "engine / wall"),
     ("prefill 16384", "2,183 / 2,005", "engine / wall"),
+    ("Linux conv (MTP spec 3)", "64", "second host, CUDA 13.5, n=1"),
+    ("Linux struct (MTP spec 3)", "93", "same host"),
+    ("Linux prose (MTP spec 3)", "63", "same host"),
+    ("Linux struct (MTP spec 8)", "117", "structured-output peak"),
+    ("Linux prefill 16384", "2,632", "engine, spec 3"),
 ]
 
 LANG = {
 "en": dict(
     name="English", dir="ltr",
-    title="Basalt on RTX 3060 12GB: Qwen4-35B-A3B up to 84 tok/s",
-    desc="MIT fork of Basalt for one RTX 3060 12GB and 32GB RAM on Windows: sm_86, Qwen4-35B-A3B Q4_K_M + MTP, up to 83.6 tok/s decode, measured numbers.",
+    title="Basalt on RTX 3060 12GB: Qwen4-35B-A3B up to 117 tok/s",
+    desc="MIT fork of Basalt for one RTX 3060 12GB and 32GB RAM on Windows and Linux: sm_86, Qwen4-35B-A3B Q4_K_M + MTP, up to 117 tok/s struct decode, measured numbers.",
     h1="Basalt 3060 12GB",
-    lead="A turnkey, MIT-licensed fork of the Basalt inference engine for one NVIDIA RTX 3060 12GB (Ampere, sm_86) with 32GB of RAM. With the MTP drafter (spec 2) it runs Qwen4-35B-A3B Q4_K_M at up to 83.6 tok/s struct / 56.1 tok/s conv on Windows, with 0% of experts read from the SSD.",
+    lead="A turnkey, MIT-licensed fork of the Basalt inference engine for one NVIDIA RTX 3060 12GB (Ampere, sm_86) with 32GB of RAM. With the MTP drafter it runs Qwen4-35B-A3B Q4_K_M at up to 83.6 tok/s struct / 56.1 tok/s conv on Windows (spec 2) and 64 / 93 / 63 tok/s conv / struct / prose on Linux (spec 3, CUDA 13.5), peaking at 117 tok/s struct (spec 8), with 0% of experts read from the SSD.",
     what_h="What it is", what=[
         "The sm_86 port comes from giocom/basalt-3060X2 (branch sm86-rtx3060, commit 6b354c3), validated there on 2x RTX 3060 + 125GB RAM.",
-        "This fork adds a native Windows MSVC build script, one-card configs, a Qwen4 GGUF converter, and measured numbers for a single card.",
-        "Engine 0.6.2, CUDA 13.0.48, MSVC 19.44, C++/CUDA, MIT license. No model weights are shipped.",
+        "This fork adds native Windows MSVC and Linux build scripts, one-card configs, a Qwen4 GGUF converter, and measured numbers for a single card.",
+        "Engine 0.6.2, C++/CUDA, MIT license: MSVC 19.44 with CUDA 13.0.48 on Windows, gcc 16 with CUDA 13.5 on Linux. No model weights are shipped.",
     ],
-    perf_h="Measured results", perf_caption="Engine timings from basalt-bench, kv int8, n=1 per fixture. MTP = speculative decoding (spec 2, sweet spot).",
+    perf_h="Measured results", perf_caption="Engine timings from basalt-bench, kv int8, n=1 per fixture. MTP = speculative decoding; spec 2 is the Windows sweet spot. Linux rows: a second host, same GPU model, Xeon E5-2673 v3, 62 GB RAM, CUDA 13.5.",
     req_h="Requirements", req=[
-        "Windows 10/11 x64 with an NVIDIA driver that supports CUDA 13 (tested: 616.92).",
-        "CUDA 13 runtime DLLs cublas64_13.dll and cublasLt64_13.dll, plus the VC++ 2015-2022 x64 runtime.",
+        "Windows 10/11 x64 or Linux x64 with an NVIDIA driver that supports CUDA 13 (tested: 616.92 on Windows, 620.73 on Linux).",
+        "CUDA 13 runtime: cublas64_13.dll and cublasLt64_13.dll plus the VC++ 2015-2022 x64 runtime on Windows; libcudart.so.13, libcublas.so.13 and libcublasLt.so.13 on Linux (system toolkit or pip wheels, see the Linux guide).",
         "32GB of system RAM is the tested minimum for Qwen4-35B-A3B Q4 with this fork.",
     ],
     lim_h="Known limits", lim=[
@@ -95,9 +101,9 @@ LANG = {
     links_h="Links", canon="English is the canonical version of this page.",
     faq_h="FAQ", faq=[
         ("Does Qwen4-35B-A3B fit on a 12GB card?", "Not in VRAM alone. With this fork the experts are split 39% VRAM / 61% page-locked RAM, and nothing is read from the SSD during decode."),
-        ("What decode speed should I expect?", "With the MTP pack at spec 2: 56.1 tok/s conv, 83.6 tok/s struct, 61.3 tok/s prose (n=1). Baseline without MTP (spec 0): 43.9 / 51.9 / 51.5 tok/s. Measured on one RTX 3060 12GB with 32GB RAM, kv int8."),
+        ("What decode speed should I expect?", "Windows, MTP pack at spec 2: 56.1 tok/s conv, 83.6 tok/s struct, 61.3 tok/s prose (n=1); baseline without MTP (spec 0): 43.9 / 51.9 / 51.5 tok/s. Linux (CUDA 13.5, 62 GB RAM), same pack: 64 / 93 / 63 tok/s at spec 3 and 117 tok/s struct at spec 8 (n=1). Measured on one RTX 3060 12GB, kv int8."),
         ("Why is --spec 8 slower without a drafter?", "An empty verify window costs about 3.7x: 11.77 tok/s instead of ~44. Use --spec 0 for a baseline, and --spec 2/4/8 only with an MTP pack."),
-        ("Which spec window is best?", "On this machine spec 2 was the sweet spot (best overall). Spec 3 was close on struct, spec 4 hurt conv. Always measure on your workload."),
+        ("Which spec window is best?", "On the Windows host spec 2 was the sweet spot (best overall). On the Linux host spec 3 balanced best (64 / 93 / 63) and spec 8 won structured output (117 tok/s, +26% over spec 2) for 1 tok/s less conv. Always measure on your workload."),
         ("Is this the official Basalt build?", "No. It is an MIT fork of giocom/basalt-3060X2, which ports upstream Basalt to sm_86. Self-built binaries and packs are slower than official .basalt releases."),
     ],
 ),
@@ -223,19 +229,19 @@ LANG = {
 ),
 "ru": dict(
     name="Русский", dir="ltr",
-    title="Basalt на RTX 3060 12GB: Qwen4-35B-A3B до 84 ток/с",
-    desc="MIT-форк Basalt для одной RTX 3060 12GB и 32 ГБ ОЗУ под Windows: sm_86, Qwen4-35B-A3B Q4_K_M + MTP, до 83.6 ток/с, измеренные цифры.",
+    title="Basalt на RTX 3060 12GB: Qwen4-35B-A3B до 117 ток/с",
+    desc="MIT-форк Basalt для одной RTX 3060 12GB и 32 ГБ ОЗУ под Windows и Linux: sm_86, Qwen4-35B-A3B Q4_K_M + MTP, до 117 ток/с (struct), измеренные цифры.",
     h1="Basalt 3060 12GB",
-    lead="Готовый MIT-форк движка Basalt для одной NVIDIA RTX 3060 12GB (Ampere, sm_86) с 32 ГБ ОЗУ. С MTP-драфтером (spec 2) выдаёт до 83.6 ток/с (struct) / 56.1 ток/с (chat) под Windows; 0% экспертов читается с SSD.",
+    lead="Готовый MIT-форк движка Basalt для одной NVIDIA RTX 3060 12GB (Ampere, sm_86) с 32 ГБ ОЗУ. С MTP-драфтером выдаёт до 83.6 ток/с (struct) / 56.1 ток/с (chat) под Windows (spec 2) и 64 / 93 / 63 ток/с (conv / struct / prose) под Linux (spec 3, CUDA 13.5) с пиком 117 ток/с struct (spec 8); 0% экспертов читается с SSD.",
     what_h="Что это", what=[
         "Порт sm_86 взят из giocom/basalt-3060X2 (ветка sm86-rtx3060, коммит 6b354c3), где он проверен на 2x RTX 3060 и 125 ГБ ОЗУ.",
-        "Этот форк добавляет нативную сборку MSVC для Windows, конфиги на одну карту, конвертер GGUF Qwen4 и измеренные цифры.",
-        "Движок 0.6.2, CUDA 13.0.48, MSVC 19.44, C++/CUDA, лицензия MIT. Веса модели не входят.",
+        "Этот форк добавляет нативные скрипты сборки MSVC (Windows) и Linux, конфиги на одну карту, конвертер GGUF Qwen4 и измеренные цифры.",
+        "Движок 0.6.2, C++/CUDA, лицензия MIT: MSVC 19.44 + CUDA 13.0.48 на Windows, gcc 16 + CUDA 13.5 на Linux. Веса модели не входят.",
     ],
-    perf_h="Измеренные результаты", perf_caption="Тайминги движка из basalt-bench, --spec 0 / --spec 2 (MTP), kv int8, n=1 на тест.",
+    perf_h="Измеренные результаты", perf_caption="Тайминги движка из basalt-bench, --spec 0 / --spec 2 (MTP), kv int8, n=1 на тест. Строки Linux: второй хост, та же модель GPU, Xeon E5-2673 v3, 62 ГБ ОЗУ, CUDA 13.5.",
     req_h="Требования", req=[
-        "Windows 10/11 x64 и драйвер NVIDIA с поддержкой CUDA 13 (проверено на 616.92).",
-        "DLL рантайма CUDA 13: cublas64_13.dll и cublasLt64_13.dll, плюс рантайм VC++ 2015-2022 x64.",
+        "Windows 10/11 x64 или Linux x64 и драйвер NVIDIA с поддержкой CUDA 13 (проверено на 616.92 и 620.73).",
+        "Рантайм CUDA 13: DLL cublas64_13.dll и cublasLt64_13.dll плюс VC++ 2015-2022 x64 на Windows; libcudart.so.13, libcublas.so.13 и libcublasLt.so.13 на Linux (системный toolkit или pip-колёса, см. Linux-гайд).",
         "32 ГБ ОЗУ — проверенный минимум для Qwen4-35B-A3B Q4 в этом форке.",
     ],
     lim_h="Известные ограничения", lim=[
@@ -832,8 +838,10 @@ def page(code):
         ('Hugging Face: ready .basalt model pack (33.65 GB)', 'https://huggingface.co/ildargiv/Qwen4-35B-A3B-Basalt-sm86-3060-12gb'),
         ('GitHub: ildargiv/basalt-3060-12gb', REPO),
         ('Windows x64 release v0.6.2-sm86-win64-r2', RELEASE),
+        ('Linux x64 release v0.6.2-sm86-linux64', LINUX_RELEASE),
         ('Benchmark flight log (raw data)', BENCH_LOG),
         ('Build guide: docs/3060-12gb-windows.md', REPO + '/blob/main/docs/3060-12gb-windows.md'),
+        ('Linux build guide: docs/3060-12gb-linux.md', REPO + '/blob/main/docs/3060-12gb-linux.md'),
         ('Benchmarks: BENCHMARKS.md', REPO + '/blob/main/BENCHMARKS.md'),
         ('llms.txt for AI agents', BASE + '/llms.txt'),
     ]
@@ -1093,25 +1101,28 @@ def llms():
     return """# Basalt 3060 12GB
 
 > MIT fork of the Basalt inference engine for one NVIDIA RTX 3060 12GB (Ampere, sm_86)
-> with 32GB of RAM, on Windows. Runs Qwen4-35B-A3B Q4_K_M at up to 83.6 tok/s decode (MTP spec 2).
+> with 32GB of RAM, on Windows and Linux. Runs Qwen4-35B-A3B Q4_K_M at up to 83.6 tok/s decode
+> on Windows (MTP spec 2) and 117 tok/s struct on Linux (MTP spec 8).
 > English is canonical; %(n)d translations are listed at the end.
 
 ## Key facts
 
-- Engine: Basalt 0.6.2, self-built with MSVC 19.44 and CUDA 13.0.48 for sm_86.
+- Engine: Basalt 0.6.2, self-built for sm_86: MSVC 19.44 + CUDA 13.0.48 on Windows, gcc 16 + CUDA 13.5 on Linux.
 - Lineage: jesdga95/basalt -> giocom/basalt-3060X2 (branch sm86-rtx3060, commit 6b354c3) -> this fork.
 - Model: Qwen4-35B-A3B UD-Q4_K_M converted to .basalt. Base pack 33.37 GiB, 12 sections; MTP pack 33.65 GiB, 15 sections.
-- Decode with MTP spec 2 (sweet spot): conv 56.1 tok/s, struct 83.6 tok/s, prose 61.3 tok/s. Baseline spec 0: 43.9 / 51.9 / 51.5 tok/s.
-- Prefill 4096: 1177 tok/s engine / 1093 wall; prefill 16384: 2183 / 2005.
+- Windows decode, MTP spec 2 (sweet spot): conv 56.1 tok/s, struct 83.6 tok/s, prose 61.3 tok/s. Baseline spec 0: 43.9 / 51.9 / 51.5 tok/s.
+- Linux decode (CUDA 13.5, second host): spec 3 conv 64, struct 93, prose 63 tok/s; spec 8 struct 117 tok/s.
+- Prefill 4096: 1177 tok/s engine / 1093 wall; prefill 16384: 2183 / 2005 on Windows, 2632 on Linux (spec 3).
 - Expert placement during decode: VRAM 7.4 GiB (39%%), page-locked RAM 11.4 GiB (61%%), SSD 0%%.
 - License: MIT. Model weights are not distributed; the Qwen4 weights are Apache-2.0.
-- Date of measurements: %(date)s. Method: basalt-bench engine timings, --spec 0 / --spec 2 (MTP), kv int8, n=1.
+- Date of measurements: %(date)s. Method: basalt-bench engine timings, kv int8, n=1; Windows at spec 0 / spec 2, Linux at spec 2-8.
 
 ## Canonical URLs
 
 - Home (English): %(base)s/
 - Source: %(repo)s
-- Release: %(release)s
+- Release (Windows): %(release)s
+- Release (Linux): %(linux_release)s
 - Raw benchmark data: %(bench)s
 
 ## Cite as
@@ -1121,7 +1132,7 @@ Ildar Gaisin, "Basalt 3060 12GB: Qwen4-35B-A3B on one RTX 3060 12GB", 2026, %(re
 ## Translations
 
 %(langs)s
-""" % dict(base=BASE, repo=REPO, release=RELEASE, bench=BENCH_LOG, date=DATE, n=len(ORDER) - 1,
+""" % dict(base=BASE, repo=REPO, release=RELEASE, linux_release=LINUX_RELEASE, bench=BENCH_LOG, date=DATE, n=len(ORDER) - 1,
            rows=rows, langs=", ".join("%s (%s/%s/)" % (LANG[c]["name"], BASE, c) for c in ORDER if c != "en"))
 
 

@@ -105,10 +105,16 @@ int main(int argc, char** argv) {
         const std::string got = basalt::program::default_engine(bench, built);
         check(got == (top / "bin" / "basalt.exe").string(), "the engine beside the program, with its suffix", got);
         check(basalt::program::default_engine("", built) == built, "a program that cannot name itself: the build's");
-        check(basalt::program::default_fixtures(top.string(), "/build/data/bench") == "/build/data/bench",
+        check(basalt::program::default_fixtures(top.string(), "/nonexistent/build/data/bench") ==
+                  (top / "data" / "bench").string(),
+              "no data/bench anywhere: the install's path, not the build machine's");
+        const fs::path built_fixtures = fs::path(dir) / "engine_session_test_build" / "data" / "bench";
+        fs::create_directories(built_fixtures);
+        check(basalt::program::default_fixtures(top.string(), built_fixtures.string()) == built_fixtures.string(),
               "no data/bench in the install: the build's fixtures");
+        fs::remove_all(built_fixtures.parent_path().parent_path());
         fs::create_directories(top / "data" / "bench");
-        check(basalt::program::default_fixtures(top.string(), "/build/data/bench") == (top / "data" / "bench").string(),
+        check(basalt::program::default_fixtures(top.string(), built_fixtures.string()) == (top / "data" / "bench").string(),
               "the install's data/bench");
         fs::remove_all(top);
     }

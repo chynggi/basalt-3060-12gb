@@ -125,11 +125,13 @@ Prebuilt binaries: [release v0.6.2-sm86-win64-r2](https://github.com/ildargiv/ba
 | File | Purpose |
 | --- | --- |
 | `scripts/build-windows.ps1` | Native MSVC build for `sm_86` + `qwen4exp`. |
+| `scripts/build-linux.sh` | Native Linux build for `sm_86` + `qwen4exp`, finds a system toolkit or rootless CUDA pip wheels. |
 | `scripts/convert-qwen4.ps1` | Venv + GGUF → `.basalt`, with optional `--mtp-source`. |
 | `scripts/bench.ps1` | `basalt-bench` with settings that are correct on 32 GB. |
 | `configs/one-3060-32gb.json` | One GPU, 32K context, int8 KV, `spec 0`. |
 | `configs/one-3060-32gb-mtp.json` | Same, for the MTP pack, `spec 2` (sweet spot). |
 | `docs/3060-12gb-windows.md` | Full build, convert, run and troubleshooting guide. |
+| `docs/3060-12gb-linux.md` | Linux build and run guide, with measured Linux spec numbers. |
 | `BENCHMARKS.md` | Numbers, command and caveats. |
 | `FORK-NOTES.md` | Exact lineage and every change against `giocom`'s branch. |
 | `site/` + `translations/` | SEO/GEO site and 24 translated landing pages. |

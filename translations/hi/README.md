@@ -12,6 +12,11 @@
 | conv (baseline spec 0) | 43.9 | 1,048 tokens |
 | prefill 4096 | 1,177 / 1,093 | engine / wall |
 | prefill 16384 | 2,183 / 2,005 | engine / wall |
+| Linux conv (MTP spec 3) | 64 | second host, CUDA 13.5, n=1 |
+| Linux struct (MTP spec 3) | 93 | same host |
+| Linux prose (MTP spec 3) | 63 | same host |
+| Linux struct (MTP spec 8) | 117 | structured-output peak |
+| Linux prefill 16384 | 2,632 | engine, spec 3 |
 
 ## यह क्या है
 
