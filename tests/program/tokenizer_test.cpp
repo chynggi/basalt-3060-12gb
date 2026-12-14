@@ -122,6 +122,40 @@ void synthetic() {
     // the same piece twice: the memo returns the same ids
     CHECK(t.encode("abcabc abcabc", false, {}, {}, ids, err));
     CHECK(t.encode("abcabc abcabc", false, {}, {}, ids, err));
+    // A whole plain run can skip pre-tokenization, but never across cuts or vocabulary changes.
+    static int calls = 0;
+    Tokenizer cached;
+    cached.set_pretokenize([](const char* p, size_t n, std::vector<size_t>& ends) {
+        ++calls;
+        kQwen35(p, n, ends);
+    });
+    CHECK(cached.load(vocab, merges, types, err));
+    const std::string run = std::string(64, 'x') + "abc";
+    const std::string chat = run + "<|ctl|>" + run;
+    std::vector<int32_t> reference;
+    calls = 0;
+    CHECK(t.encode(chat, true, {}, {}, reference, err));
+    CHECK(cached.encode(chat, true, {}, {}, ids, err) && ids == reference);
+    CHECK(cached.encode(chat, true, {}, {}, ids, err) && ids == reference);
+    CHECK(calls == 1);
+    for (int i = 0; i < 2047; ++i) {
+        CHECK(cached.encode(run + std::to_string(i), false, {}, {}, ids, err));
+    }
+    CHECK(cached.encode(run, false, {}, {}, ids, err) && calls == 2048);
+    CHECK(cached.encode(run + "2047", false, {}, {}, ids, err));
+    CHECK(cached.encode(run, false, {}, {}, ids, err) && calls == 2049);
+    CHECK(cached.encode(run + "0", false, {}, {}, ids, err) && calls == 2050);
+    CHECK(t.encode(chat, true, {{67, 74}}, {66, 74}, reference, err));
+    CHECK(cached.encode(chat, true, {{67, 74}}, {66, 74}, ids, err) && ids == reference);
+    cached.set_pretokenize([](const char*, size_t n, std::vector<size_t>& ends) {
+        ends.clear();
+        for (size_t i = 1; i <= n; ++i) ends.push_back(i);
+    });
+    CHECK(cached.encode(run, false, {}, {}, ids, err) && ids.size() == run.size());
+    cached.set_pretokenize(kQwen35);
+    CHECK(cached.encode(run, false, {}, {}, ids, err) && ids.size() == run.size() - 1);
+    CHECK(cached.load(vocab, "", types, err));
+    CHECK(cached.encode(run, false, {}, {}, ids, err) && ids.size() == run.size());
     // ignore_merges: a piece that is an entry is that token (abc, which the merges build as a, bc); others still merge
     Tokenizer whole;
     whole.set_pretokenize(kQwen35);

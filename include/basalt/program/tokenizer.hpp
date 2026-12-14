@@ -7,6 +7,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <list>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -26,7 +27,10 @@ public:
     /// one type per id (3 control, 4 user-defined). False with `err` on a malformed table.
     /// The rule that splits text into pieces: byte offsets of the pieces' ends. Set before encode().
     using PreTokenize = void (*)(const char* text, size_t size, std::vector<size_t>& ends);
-    void set_pretokenize(PreTokenize fn) { pretokenize_ = fn; }
+    void set_pretokenize(PreTokenize fn) {
+        if (pretokenize_ != fn) clear_segments();
+        pretokenize_ = fn;
+    }
     /// A piece that is itself a vocabulary entry becomes that token whole, not merged from its bytes (Hugging Face
     /// BPE's ignore_merges). Set before load().
     void set_ignore_merges(bool on) { ignore_merges_ = on; }
@@ -98,6 +102,16 @@ private:
     size_t memo_used_ = 0;
     std::string memo_keys_;
     std::vector<int32_t> memo_ids_;
+
+    struct Segment {
+        std::string text;
+        std::vector<int32_t> ids;
+        size_t bytes() const { return text.size() + ids.size() * sizeof(int32_t); }
+    };
+    std::list<Segment> segments_;   // most recent first; the index borrows the nodes' text
+    std::unordered_map<std::string_view, std::list<Segment>::iterator> segment_index_;
+    size_t segment_bytes_ = 0;
+    void clear_segments();
 
     PreTokenize pretokenize_ = nullptr;
     bool ignore_merges_ = false;
