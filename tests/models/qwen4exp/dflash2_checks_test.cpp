@@ -22,6 +22,10 @@ static Json entry(const std::string& text) {
 }
 
 int main() {
+    check(dflash2_graph_window(0, 0, 128, 0), "empty prefix can use the captured ring");
+    check(!dflash2_graph_window(1, 256, 128, 0), "another slot has different ring addresses");
+    check(!dflash2_graph_window(0, 158, 128, 32), "a restored prefix still clips the window");
+    check(dflash2_graph_window(0, 159, 128, 32), "the window now excludes the missing prefix");
     const uint64_t sec = 1 << 20;
     uint64_t off = 7;
     Json ok = entry("{\"offset\": 4096, \"bytes\": 8192}");

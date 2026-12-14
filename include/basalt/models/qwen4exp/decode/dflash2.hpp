@@ -214,6 +214,10 @@ private:
     float *g_ = nullptr, *u_ = nullptr, *att_scr_ = nullptr, *logits_ = nullptr, *lp_ = nullptr, *lp_scr_ = nullptr;
     float* selh_ = nullptr;
     float* mask_x_ = nullptr;   // the mask token's embedding, rows 1 .. block - 1 of every solo draft's input
+    cudaGraphExec_t draft_graph_ = nullptr;
+    bool graph_disabled_ = false;
+    void reset_draft_graph();
+    void draft_block(int sess, int64_t pos, int64_t min_pos, bool capture, cudaStream_t s);
     bool mask_x_set_ = false;   // mask_x_ holds the bound embedding's rows (load and bind clear it)
     float* pairs_ = nullptr;    // candidate_path's pair scores
     void* hq_ = nullptr;
