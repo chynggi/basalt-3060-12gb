@@ -63,7 +63,7 @@ __host__ __device__ constexpr int one_row_stride(int row_bytes) {
 __device__ __align__(4) int8_t dtc_iq4nl[16] = {-127, -104, -83, -65, -49, -35, -22, -10,
                                                 1,    13,   25,  38,  53,  69,  89,  113};
 
-#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 900
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
 __device__ __forceinline__ void mma_k32(int (&d)[4], uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3, uint32_t b0,
                                         uint32_t b1) {
     asm("mma.sync.aligned.m16n8k32.row.col.s32.s8.s8.s32 {%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%10,%10,%10,%10};\n"
@@ -365,6 +365,55 @@ __device__ __forceinline__ void half_sb_terms(float (&acc)[4], const uint8_t* co
 }
 #endif
 
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800 && __CUDA_ARCH__ < 900
+// The producer and consumer on Ada (sm_89).  The mbarrier phases are the sm_90 ones;
+// only the two instructions Ada lacks are replaced.  warp 0's bulk copy becomes a cp.async staging every thread
+// of the block takes part in, each arriving once per issue through cp.async.mbarrier.arrive.noinc - after all the
+// cp.async chunks that thread issued, so a phase completes exactly when every thread's chunks of that issue
+// landed.  .noinc matters: the plain form pre-increments the pending arrival count, so with every arrival being
+// such an arrive the phase never completes and the wait hangs; noinc makes it exactly one
+// arrival per thread per issue, which is what the init count counts.  A slot is re-issued only after the
+// __syncthreads() that follows its read, which is after its phase completed for the whole block, so arrivals of
+// one phase can never be counted for the next.  cp.async needs no async-proxy fence.  try_wait is sm_90, so the
+// consumer spins on test_wait: Ada's test_wait.parity answers "the mbarrier no longer sits in a phase of this
+// parity", which is the sm_90 answer as long as one waits for every phase in turn, as the loops below do.
+
+// [src, src + bytes) into dst, both 16-byte aligned, in 16-byte chunks spread over the block's threads
+__device__ __forceinline__ void dtc_stage(uint8_t* dst, const uint8_t* src, uint32_t bytes, uint32_t bb) {
+    for (uint32_t q = threadIdx.x; q * 16 < bytes; q += blockDim.x)
+        asm volatile("cp.async.cg.shared.global [%0], [%1], 16;\n"
+                     ::"r"((unsigned) __cvta_generic_to_shared(dst + 16 * (size_t) q)), "l"(src + 16 * (size_t) q)
+                     : "memory");
+    asm volatile("cp.async.mbarrier.arrive.noinc.shared::cta.b64 [%0];\n" ::"r"(bb) : "memory");
+}
+
+// rows rows of row_bytes bytes (a multiple of 16): dst stride rs, src stride row_bytes, both bases 16-byte aligned
+__device__ __forceinline__ void dtc_stage_rows(uint8_t* dst, const uint8_t* src, int rows, uint32_t row_bytes,
+                                               uint32_t rs, uint32_t bb) {
+    const uint32_t per = row_bytes / 16;
+    for (uint32_t q = threadIdx.x; q < (uint32_t) rows * per; q += blockDim.x) {
+        const uint32_t r = q / per, k = q - r * per;
+        asm volatile("cp.async.cg.shared.global [%0], [%1], 16;\n"
+                     ::"r"((unsigned) __cvta_generic_to_shared(dst + (size_t) r * rs + 16 * k)),
+                      "l"(src + (size_t) r * row_bytes + 16 * k)
+                     : "memory");
+    }
+    asm volatile("cp.async.mbarrier.arrive.noinc.shared::cta.b64 [%0];\n" ::"r"(bb) : "memory");
+}
+
+// the consumer: try_wait is sm_90, Ada spins on test_wait
+__device__ __forceinline__ void dtc_bar_wait_ada(uint32_t bb, uint32_t par) {
+    uint32_t done = 0;
+    do {
+        asm volatile("{\n .reg .pred p;\n mbarrier.test_wait.parity.shared::cta.b64 p, [%1], %2;\n"
+                     " selp.u32 %0, 1, 0, p;\n}"
+                     : "=r"(done)
+                     : "r"(bb), "r"(par)
+                     : "memory");
+    } while (!done);
+}
+#endif
+
 // a row's sum as stored: the int8-row form's times the row's scale (past the n_out rows of row_bytes codes)
 __device__ __forceinline__ float i8row_out(float v, const uint8_t* w, int n_out, size_t row_bytes, int row) {
     return __fmul_rn(v, __ldg(reinterpret_cast<const float*>(w + (size_t) n_out * row_bytes) + row));
@@ -375,7 +424,7 @@ __device__ __forceinline__ float dtc_out(float v, const uint8_t* w, int n_out, s
     else return v;
 }
 
-#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 900
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
 // block blk of nblk; smem: smem_bytes<TYPE, S, MT, KS>() bytes, 128-byte aligned: the ring, the warp sums and, for
 // IQ3_S, the codebook
 template<int TYPE, int S, int MT, int KS>
@@ -487,7 +536,7 @@ template<int TYPE, int S, int MT, int KS>
 __global__ void __launch_bounds__(MT * KS * 128) dense_tc_kernel(const uint8_t* __restrict__ w,
                                                                  const uint8_t* __restrict__ x, float* __restrict__ y,
                                                                  int n_in, int n_out, int ncols) {
-#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 900
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
     extern __shared__ __align__(128) uint8_t smem[];
     dense_tc_block<TYPE, S, MT, KS>((int) blockIdx.x, (int) gridDim.x, smem, w, x, y, n_in, n_out, ncols);
 #elif defined(__CUDA_ARCH__)
@@ -499,7 +548,7 @@ __global__ void __launch_bounds__(MT * KS * 128) dense_tc_kernel(const uint8_t* 
 // copy (the first two before the grid dependency wait).  Warp w takes half super-block w % 4 of the chunks
 // w / 4, w / 4 + 2, ... in order; a row's eight warp sums are added as
 // ((w0 + w4) + (w1 + w5)) + ((w2 + w6) + (w3 + w7)).
-#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 900
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
 // block blk of nblk (256 threads); smem: tile_smem_bytes<TYPE>(rs) = 128 + 4096 (+ 2048: the IQ3_S codebook) + 2 tiles
 // of 16 rs bytes, 128-byte aligned.  rs: the staged rows' stride - the row's bytes (one bulk copy per tile) or more
 // (one per row, DEC_DTC2 & 32: one_row_stride)
@@ -538,6 +587,7 @@ __device__ __forceinline__ void dense_tc_tile_block(int blk, int nblk, uint8_t* 
         item(i, tile, lo, rows);
         const uint32_t sb = (uint32_t) __cvta_generic_to_shared(slots + (size_t) (i & 1) * ts);
         const uint32_t bb = (uint32_t) __cvta_generic_to_shared(bar + (i & 1));
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 900
         if (rs == row_bytes) {
             const uint32_t bytes = (uint32_t) ((rows * row_bytes + 15) & ~15);
             if (lane == 0) {
@@ -556,12 +606,23 @@ __device__ __forceinline__ void dense_tc_tile_block(int blk, int nblk, uint8_t* 
                              ::"r"(sb + (uint32_t) (lane * rs)), "l"(w + (size_t) tile * tb + (size_t) lane * row_bytes),
                              "r"((uint32_t) row_bytes), "r"(bb) : "memory");
         }
+#else
+        (void) sb;
+        if (rs == row_bytes)   // a part's rows sit at their places in the tile, as the bulk copy puts them
+            dtc_stage(slots + (size_t) (i & 1) * ts + (size_t) lo * row_bytes,
+                      w + (size_t) tile * tb + (size_t) lo * row_bytes,
+                      (uint32_t) ((rows * row_bytes + 15) & ~15), bb);
+        else
+            dtc_stage_rows(slots + (size_t) (i & 1) * ts, w + (size_t) tile * tb, rows, (uint32_t) row_bytes,
+                           (uint32_t) rs, bb);
+#endif
     };
     const uint32_t* grid = nullptr;
     if constexpr (TYPE == 21) {   // in for every thread at the __syncthreads below
         for (int i = tid; i < 512; i += 256) gw[i] = iq3s_grid[i];
         grid = gw;
     }
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 900
     if (wp == 0) {
         if (lane == 0) {
             for (int q = 0; q < 2; ++q)
@@ -572,6 +633,13 @@ __device__ __forceinline__ void dense_tc_tile_block(int blk, int nblk, uint8_t* 
             for (int i = 0; i < 2 && i < mine; ++i) issue(i);
     }
     __syncthreads();
+#else
+    if (tid == 0)   // Ada: every thread arrives once per issue, so the barriers count the whole block
+        for (int q = 0; q < 2; ++q)
+            asm volatile("mbarrier.init.shared::cta.b64 [%0], 256;" ::"r"((uint32_t) __cvta_generic_to_shared(bar + q)));
+    __syncthreads();   // the barriers are live in every thread's view before the first arrival
+    for (int i = 0; i < 2 && i < mine; ++i) issue(i);   // Ada: the whole block stages the first slots
+#endif
     pdl_wait();
     const uint32_t* tbl = reinterpret_cast<const uint32_t*>(dtc_iq4nl);
     uint32_t t0 = 0, t1 = 0, t2 = 0, t3 = 0;
@@ -581,12 +649,16 @@ __device__ __forceinline__ void dense_tc_tile_block(int blk, int nblk, uint8_t* 
         item(i, tile, lo, rows);
         const int row0 = tile * 16;
         {
-            uint32_t done = 0;
             const uint32_t bb = (uint32_t) __cvta_generic_to_shared(bar + (i & 1)), par = (uint32_t) (i >> 1) & 1u;
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 900
+            uint32_t done = 0;
             do {
                 asm volatile("{\n .reg .pred p;\n mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2;\n"
                              " selp.u32 %0, 1, 0, p;\n}" : "=r"(done) : "r"(bb), "r"(par) : "memory");
             } while (!done);
+#else
+            dtc_bar_wait_ada(bb, par);
+#endif
         }
         const uint8_t* slot = slots + (size_t) (i & 1) * ts;
         // rows past n_out read the slot's stale bytes: finite or not, they are never stored
@@ -622,10 +694,14 @@ __device__ __forceinline__ void dense_tc_tile_block(int blk, int nblk, uint8_t* 
         rw[(g + 8) * kMaxCols + 2 * t + 1] = acc[3];
         if (i == mine - 1) pdl_launch_dependents();
         __syncthreads();   // the slot is read and the warp sums are in
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 900
         if (wp == 0 && i + 2 < mine) {
             asm volatile("fence.proxy.async.shared::cta;" ::: "memory");
             issue(i + 2);
         }
+#else
+        if (i + 2 < mine) issue(i + 2);   // Ada: cp.async needs no async-proxy fence; the whole block stages
+#endif
         if (tid < 16 * kMaxCols) {
             const int row = tid / kMaxCols, col = tid % kMaxCols;
             if (col < ncols && row >= lo && row < lo + rows) {
@@ -645,7 +721,7 @@ template<int TYPE>
 __global__ void __launch_bounds__(256) dense_tc_tile_kernel(const uint8_t* __restrict__ w,
                                                            const uint8_t* __restrict__ x, float* __restrict__ y,
                                                            int n_in, int n_out, int ncols, int rs) {
-#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 900
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
     extern __shared__ __align__(128) uint8_t smem[];
     dense_tc_tile_block<TYPE>((int) blockIdx.x, (int) gridDim.x, smem, w, x, y, n_in, n_out, ncols, rs);
 #elif defined(__CUDA_ARCH__)
@@ -657,7 +733,7 @@ __global__ void __launch_bounds__(256) dense_tc_tile_kernel(const uint8_t* __res
 // each, issued before the grid dependency wait, and NW warps share its chunks: warp w takes half super-block
 // w % 4 of the chunks w / 4, w / 4 + NW / 4, ...  A row's sums: per half super-block the warp groups in order, then
 // (hb0 + hb1) + (hb2 + hb3).
-#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 900
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
 // tile blk / split, its rows (blk % split) 16 / split on (a row's dots are its own in the mma, the tile's other rows
 // stale bytes never stored, so a part's rows have the whole tile's bits); smem: one_smem_bytes<TYPE, NW>(n_in) bytes,
 // 128-byte aligned
@@ -678,6 +754,7 @@ __device__ __forceinline__ void dense_tc_one_block(int blk, int split, uint8_t* 
     uint32_t* grid = reinterpret_cast<uint32_t*>(slot + max(NW * 16 * kMaxCols * 4, 16 * rs));   // IQ3_S: the codebook
     if constexpr (TYPE == 21)
         for (int i = tid; i < 512; i += NW * 32) grid[i] = iq3s_grid[i];
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 900
     if (tid == 0) {
         asm volatile("mbarrier.init.shared::cta.b64 [%0], 1;" ::"r"(bb));
         asm volatile("fence.mbarrier_init.release.cluster;" ::: "memory");
@@ -690,6 +767,14 @@ __device__ __forceinline__ void dense_tc_one_block(int blk, int split, uint8_t* 
         asm volatile("cp.async.bulk.shared::cta.global.mbarrier::complete_tx::bytes [%0], [%1], %2, [%3];"
                      ::"r"((uint32_t) __cvta_generic_to_shared(slot + tid * rs)),
                      "l"(w + (size_t) (row0 + tid) * row_bytes), "r"((uint32_t) row_bytes), "r"(bb) : "memory");
+#else
+    if (tid == 0)   // Ada: every thread arrives once, so the barrier counts the whole block
+        asm volatile("mbarrier.init.shared::cta.b64 [%0], %1;" ::"r"(bb), "r"((uint32_t) (NW * 32)));
+    __syncthreads();   // the barrier is live in every thread's view before the first arrival
+    // rows past n_out are not staged (and never stored); the stride spreads the rows over the banks
+    dtc_stage_rows(slot + lo * rs, w + (size_t) (row0 + lo) * row_bytes, max(rows, 0), (uint32_t) row_bytes,
+                   (uint32_t) rs, bb);
+#endif
     pdl_wait();
     const uint32_t* tbl = reinterpret_cast<const uint32_t*>(dtc_iq4nl);
     uint32_t t0 = 0, t1 = 0, t2 = 0, t3 = 0;
@@ -718,11 +803,15 @@ __device__ __forceinline__ void dense_tc_one_block(int blk, int split, uint8_t* 
     int c = wp >> 2;
     if (c < nchunk) load_x(xf, c);
     {
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 900
         uint32_t done = 0;
         do {
             asm volatile("{\n .reg .pred p;\n mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2;\n"
                          " selp.u32 %0, 1, 0, p;\n}" : "=r"(done) : "r"(bb), "r"(0u) : "memory");
         } while (!done);
+#else
+        dtc_bar_wait_ada(bb, 0u);
+#endif
     }
     pdl_launch_dependents();
     // rows past n_out read the slot's stale bytes: finite or not, they are never stored
@@ -766,7 +855,7 @@ template<int TYPE, int NW>
 __global__ void __launch_bounds__(NW * 32) dense_tc_one_kernel(const uint8_t* __restrict__ w,
                                                               const uint8_t* __restrict__ x, float* __restrict__ y,
                                                               int n_in, int n_out, int ncols, int split) {
-#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 900
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
     extern __shared__ __align__(128) uint8_t smem[];
     dense_tc_one_block<TYPE, NW>((int) blockIdx.x, split, smem, w, x, y, n_in, n_out, ncols);
 #elif defined(__CUDA_ARCH__)
@@ -800,7 +889,7 @@ __host__ __device__ constexpr int pair_sb(int type) {
     if constexpr (LQ) return sb_bytes_lq(type);
     else return sb_bytes(type);
 }
-#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 900
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
 template<int TYPE>
 __device__ __forceinline__ void pair_terms(float (&acc)[4], const uint8_t* rowA, const uint8_t* rowB, int wp, int hb,
                                            int n, int g, int t, const uint8_t* __restrict__ x, int nb32, int nchunk,
@@ -911,16 +1000,30 @@ __device__ __forceinline__ void dense_tc_pair_block(int blk, int nblk, uint8_t* 
         const uint32_t bytes = (uint32_t) ((rows * row_bytes + 15) & ~15);
         const uint32_t sb = (uint32_t) __cvta_generic_to_shared(slots + (size_t) (i & 1) * slot_bytes);
         const uint32_t bb = (uint32_t) __cvta_generic_to_shared(bar + (i & 1));
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 900
         asm volatile("mbarrier.arrive.expect_tx.shared::cta.b64 _, [%0], %1;" ::"r"(bb), "r"(bytes) : "memory");
         asm volatile("cp.async.bulk.shared::cta.global.mbarrier::complete_tx::bytes [%0], [%1], %2, [%3];"
                      ::"r"(sb), "l"(m.w + (size_t) lt * 16 * row_bytes), "r"(bytes), "r"(bb) : "memory");
+#else
+        (void) sb;
+        dtc_stage(slots + (size_t) (i & 1) * slot_bytes, m.w + (size_t) lt * 16 * row_bytes, bytes, bb);
+#endif
     };
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 900
     if (tid == 0) {
         for (int q = 0; q < 2; ++q)
             asm volatile("mbarrier.init.shared::cta.b64 [%0], 1;" ::"r"((uint32_t) __cvta_generic_to_shared(bar + q)));
         asm volatile("fence.mbarrier_init.release.cluster;" ::: "memory");
             for (int i = 0; i < 2 && i < mine; ++i) issue(i);
     }
+#else
+    if (tid == 0)
+        for (int q = 0; q < 2; ++q)
+            asm volatile("mbarrier.init.shared::cta.b64 [%0], 256;"
+                         ::"r"((uint32_t) __cvta_generic_to_shared(bar + q)));
+    __syncthreads();   // the barriers are initialized before any thread arrives on them
+    for (int i = 0; i < 2 && i < mine; ++i) issue(i);
+#endif
     __syncthreads();
     pdl_wait();
     XFrag xs[3];
@@ -936,12 +1039,16 @@ __device__ __forceinline__ void dense_tc_pair_block(int blk, int nblk, uint8_t* 
         const int row0 = (second ? tile - nt0 : tile) * 16;
         const int row_bytes = (n_in / 256) * pair_sb<LQ>(m.type);
         {
-            uint32_t done = 0;
             const uint32_t bb = (uint32_t) __cvta_generic_to_shared(bar + (i & 1)), par = (uint32_t) (i >> 1) & 1u;
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 900
+            uint32_t done = 0;
             do {
                 asm volatile("{\n .reg .pred p;\n mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2;\n"
                              " selp.u32 %0, 1, 0, p;\n}" : "=r"(done) : "r"(bb), "r"(par) : "memory");
             } while (!done);
+#else
+            dtc_bar_wait_ada(bb, par);
+#endif
         }
         const uint8_t* slot = slots + (size_t) (i & 1) * slot_bytes;
         const uint8_t* rowA = slot + g * row_bytes;
@@ -996,10 +1103,14 @@ __device__ __forceinline__ void dense_tc_pair_block(int blk, int nblk, uint8_t* 
         rw[(g + 8) * kMaxCols + 2 * t + 1] = acc[3];
         if (i == mine - 1) pdl_launch_dependents();
         __syncthreads();   // the slot is read and the warp sums are in
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 900
         if (tid == 0 && i + 2 < mine) {
             asm volatile("fence.proxy.async.shared::cta;" ::: "memory");
             issue(i + 2);
         }
+#else
+        if (i + 2 < mine) issue(i + 2);
+#endif
         if (tid < 16 * kMaxCols) {
             const int row = tid / kMaxCols, col = tid % kMaxCols;
             if (col < ncols && row0 + row < m.n_out) {
@@ -1019,7 +1130,7 @@ __device__ __forceinline__ void dense_tc_pair_block(int blk, int nblk, uint8_t* 
 template<bool XR, bool DB, bool LQ>
 __global__ void __launch_bounds__(256) dense_tc_pair_kernel(PairMat m0, PairMat m1, const uint8_t* __restrict__ x,
                                                             int n_in, int ncols) {
-#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 900
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
     extern __shared__ __align__(128) uint8_t smem[];
     dense_tc_pair_block<XR, DB, LQ>((int) blockIdx.x, (int) gridDim.x, smem, m0, m1, x, n_in, ncols);
 #elif defined(__CUDA_ARCH__)
@@ -1041,6 +1152,14 @@ __global__ void __launch_bounds__(32) dense_tc_l2_kernel(const uint8_t* __restri
     }
     pdl_launch_dependents();
     pdl_wait();
+#elif defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
+    // Ada has no bulk prefetch: 128-byte L2 lines, the grid's share spread over the block's threads
+    const size_t nl2 = (bytes + 127) / 128, lo = (size_t) blockIdx.x * nl2 / gridDim.x,
+                 hi = (size_t) (blockIdx.x + 1) * nl2 / gridDim.x;
+    for (size_t l = lo + threadIdx.x; l < hi; l += blockDim.x)
+        asm volatile("prefetch.global.L2 [%0];" ::"l"(w + (l << 7)) : "memory");
+    pdl_launch_dependents();
+    pdl_wait();
 #endif
 }
 
@@ -1051,7 +1170,7 @@ __global__ void __launch_bounds__(32) dense_tc_l2_kernel(const uint8_t* __restri
 // 512-value chunks u = q mod Q, in order - and adds them in that layout's order, so every column has the bits of a
 // launch of its columns alone (and of one column alone).
 enum WideTree { kWideTile = 0, kWideOne = 1, kWideS1 = 2, kWideS2 = 3 };
-#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 900
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
 template<int Q, int TREE>
 __device__ __forceinline__ float wide_tree(const float (&r)[4][Q]) {
     if constexpr (TREE == kWideTile) {
@@ -1082,7 +1201,7 @@ __device__ __forceinline__ float wide_tree(const float (&r)[4][Q]) {
 template<int Q, int TREE, int NW>
 __global__ void __launch_bounds__(NW * 32) dense_tc_wide_nb_kernel(PairMat m0, PairMat m1, const uint8_t* __restrict__ x,
                                                                int n_in, int ncols, int nslot) {
-#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 900
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
     extern __shared__ __align__(128) uint8_t smem[];
     uint64_t* bar = reinterpret_cast<uint64_t*>(smem);
     uint8_t* slots = smem + 128;
@@ -1099,6 +1218,7 @@ __global__ void __launch_bounds__(NW * 32) dense_tc_wide_nb_kernel(PairMat m0, P
         const PairMat& m = second ? m1 : m0;
         const int lt = second ? tile - nt0 : tile;
         const int nr = min(16, m.n_out - lt * 16);
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 900
         const uint32_t sb = (uint32_t) __cvta_generic_to_shared(slots + (size_t) (i % nslot) * tb);
         const uint32_t bb = (uint32_t) __cvta_generic_to_shared(bar + (i % nslot));
         asm volatile("mbarrier.arrive.expect_tx.shared::cta.b64 _, [%0], %1;" ::"r"(bb), "r"((uint32_t) (nr * row_bytes)) : "memory");
@@ -1106,7 +1226,16 @@ __global__ void __launch_bounds__(NW * 32) dense_tc_wide_nb_kernel(PairMat m0, P
         for (int r = 0; r < nr; ++r)
             asm volatile("cp.async.bulk.shared::cta.global.mbarrier::complete_tx::bytes [%0], [%1], %2, [%3];"
                          ::"r"(sb + (uint32_t) (r * stride)), "l"(m.w + (size_t) (lt * 16 + r) * row_bytes), "r"((uint32_t) row_bytes), "r"(bb) : "memory");
+#else
+        // Ada: every thread stages the tile's 16-byte chunks into the same padded stride, one noinc arrival each
+        // at the slot's barrier, which counts the whole block (dtc_stage_rows' note above). The bytes are the same
+        // tile the bulk copies move, so the sums - and the tree - are the sm_90 ones.
+        const uint32_t bb = (uint32_t) __cvta_generic_to_shared(bar + (i % nslot));
+        dtc_stage_rows(slots + (size_t) (i % nslot) * tb, m.w + (size_t) lt * 16 * row_bytes, max(nr, 0),
+                       (uint32_t) row_bytes, (uint32_t) stride, bb);
+#endif
     };
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 900
     if (tid == 0) {
         for (int q = 0; q < nslot; ++q)
             asm volatile("mbarrier.init.shared::cta.b64 [%0], 1;" ::"r"((uint32_t) __cvta_generic_to_shared(bar + q)));
@@ -1114,6 +1243,14 @@ __global__ void __launch_bounds__(NW * 32) dense_tc_wide_nb_kernel(PairMat m0, P
         for (int i = 0; i < nslot && i < mine; ++i) issue(i);
     }
     __syncthreads();
+#else
+    if (tid == 0)   // Ada: every thread arrives on every issue, so the barrier counts the whole block
+        for (int q = 0; q < nslot; ++q)
+            asm volatile("mbarrier.init.shared::cta.b64 [%0], %1;" ::"r"((uint32_t) __cvta_generic_to_shared(bar + q)),
+                         "r"((uint32_t) (NW * 32)));
+    __syncthreads();   // the barriers are live in every thread's view before the first arrival
+    for (int i = 0; i < nslot && i < mine; ++i) issue(i);   // the whole block stages each slot
+#endif
     pdl_wait();
     for (int i = 0; i < mine; ++i) {
         const int tile = blk + i * nblk;
@@ -1121,12 +1258,16 @@ __global__ void __launch_bounds__(NW * 32) dense_tc_wide_nb_kernel(PairMat m0, P
         const PairMat& m = second ? m1 : m0;
         const int row0 = (second ? tile - nt0 : tile) * 16;
         {
-            uint32_t done = 0;
             const uint32_t bb = (uint32_t) __cvta_generic_to_shared(bar + (i % nslot)), par = (uint32_t) (i / nslot) & 1u;
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 900
+            uint32_t done = 0;
             do {
                 asm volatile("{\n .reg .pred p;\n mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2;\n"
                              " selp.u32 %0, 1, 0, p;\n}" : "=r"(done) : "r"(bb), "r"(par) : "memory");
             } while (!done);
+#else
+            dtc_bar_wait_ada(bb, par);
+#endif
         }
         // rows past n_out read the slot's stale bytes: finite or not, they are never stored
         const uint8_t* rowA = slots + (size_t) (i % nslot) * tb + g * stride;
@@ -1186,10 +1327,14 @@ __global__ void __launch_bounds__(NW * 32) dense_tc_wide_nb_kernel(PairMat m0, P
         }
         if (i == mine - 1) pdl_launch_dependents();
         __syncthreads();   // every warp is done with the slot
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 900
         if (tid == 0 && i + nslot < mine) {
             asm volatile("fence.proxy.async.shared::cta;" ::: "memory");
             issue(i + nslot);
         }
+#else
+        if (i + nslot < mine) issue(i + nslot);   // Ada: the whole block stages, cp.async needs no async-proxy fence
+#endif
     }
 #elif defined(__CUDA_ARCH__)
     __trap();
@@ -1199,7 +1344,7 @@ __global__ void __launch_bounds__(NW * 32) dense_tc_wide_nb_kernel(PairMat m0, P
 template<int Q, int TREE, int NW>
 __global__ void __launch_bounds__(NW * 32) dense_tc_wide_kernel(PairMat m0, PairMat m1, const uint8_t* __restrict__ x,
                                                                int n_in, int ncols, int nslot) {
-#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 900
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
     extern __shared__ __align__(128) uint8_t smem[];
     uint64_t* bar = reinterpret_cast<uint64_t*>(smem);
     float* part = reinterpret_cast<float*>(smem + 128);
@@ -1217,6 +1362,7 @@ __global__ void __launch_bounds__(NW * 32) dense_tc_wide_kernel(PairMat m0, Pair
         const PairMat& m = second ? m1 : m0;
         const int lt = second ? tile - nt0 : tile;
         const int nr = min(16, m.n_out - lt * 16);
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 900
         const uint32_t sb = (uint32_t) __cvta_generic_to_shared(slots + (size_t) (i % nslot) * tb);
         const uint32_t bb = (uint32_t) __cvta_generic_to_shared(bar + (i % nslot));
         asm volatile("mbarrier.arrive.expect_tx.shared::cta.b64 _, [%0], %1;" ::"r"(bb), "r"((uint32_t) (nr * row_bytes)) : "memory");
@@ -1224,7 +1370,16 @@ __global__ void __launch_bounds__(NW * 32) dense_tc_wide_kernel(PairMat m0, Pair
         for (int r = 0; r < nr; ++r)
             asm volatile("cp.async.bulk.shared::cta.global.mbarrier::complete_tx::bytes [%0], [%1], %2, [%3];"
                          ::"r"(sb + (uint32_t) (r * stride)), "l"(m.w + (size_t) (lt * 16 + r) * row_bytes), "r"((uint32_t) row_bytes), "r"(bb) : "memory");
+#else
+        // Ada: every thread stages the tile's 16-byte chunks into the same padded stride, one noinc arrival each
+        // at the slot's barrier, which counts the whole block (dtc_stage_rows' note above). The bytes are the same
+        // tile the bulk copies move, so the sums - and the tree - are the sm_90 ones.
+        const uint32_t bb = (uint32_t) __cvta_generic_to_shared(bar + (i % nslot));
+        dtc_stage_rows(slots + (size_t) (i % nslot) * tb, m.w + (size_t) lt * 16 * row_bytes, max(nr, 0),
+                       (uint32_t) row_bytes, (uint32_t) stride, bb);
+#endif
     };
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 900
     if (tid == 0) {
         for (int q = 0; q < nslot; ++q)
             asm volatile("mbarrier.init.shared::cta.b64 [%0], 1;" ::"r"((uint32_t) __cvta_generic_to_shared(bar + q)));
@@ -1232,6 +1387,14 @@ __global__ void __launch_bounds__(NW * 32) dense_tc_wide_kernel(PairMat m0, Pair
         for (int i = 0; i < nslot && i < mine; ++i) issue(i);
     }
     __syncthreads();
+#else
+    if (tid == 0)   // Ada: every thread arrives on every issue, so the barrier counts the whole block
+        for (int q = 0; q < nslot; ++q)
+            asm volatile("mbarrier.init.shared::cta.b64 [%0], %1;" ::"r"((uint32_t) __cvta_generic_to_shared(bar + q)),
+                         "r"((uint32_t) (NW * 32)));
+    __syncthreads();   // the barriers are live in every thread's view before the first arrival
+    for (int i = 0; i < nslot && i < mine; ++i) issue(i);   // the whole block stages each slot
+#endif
     pdl_wait();
     for (int i = 0; i < mine; ++i) {
         const int tile = blk + i * nblk;
@@ -1239,12 +1402,16 @@ __global__ void __launch_bounds__(NW * 32) dense_tc_wide_kernel(PairMat m0, Pair
         const PairMat& m = second ? m1 : m0;
         const int row0 = (second ? tile - nt0 : tile) * 16;
         {
-            uint32_t done = 0;
             const uint32_t bb = (uint32_t) __cvta_generic_to_shared(bar + (i % nslot)), par = (uint32_t) (i / nslot) & 1u;
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 900
+            uint32_t done = 0;
             do {
                 asm volatile("{\n .reg .pred p;\n mbarrier.try_wait.parity.shared::cta.b64 p, [%1], %2;\n"
                              " selp.u32 %0, 1, 0, p;\n}" : "=r"(done) : "r"(bb), "r"(par) : "memory");
             } while (!done);
+#else
+            dtc_bar_wait_ada(bb, par);
+#endif
         }
         // rows past n_out read the slot's stale bytes: finite or not, they are never stored
         const uint8_t* rowA = slots + (size_t) (i % nslot) * tb + g * stride;
@@ -1315,10 +1482,14 @@ __global__ void __launch_bounds__(NW * 32) dense_tc_wide_kernel(PairMat m0, Pair
         }
         if (i == mine - 1) pdl_launch_dependents();
         __syncthreads();   // every warp is done with the slot
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 900
         if (tid == 0 && i + nslot < mine) {
             asm volatile("fence.proxy.async.shared::cta;" ::: "memory");
             issue(i + nslot);
         }
+#else
+        if (i + nslot < mine) issue(i + nslot);   // Ada: the whole block stages, cp.async needs no async-proxy fence
+#endif
     }
 #elif defined(__CUDA_ARCH__)
     __trap();
@@ -1510,6 +1681,20 @@ bool wide_ok(int type, const void* w, const void* x, int n_in) {
 // one matrix: the tree of the layout launch<kNativeI8Row> picks for the shape
 void launch_wide_one(const void* w, const void* x, float* y, int n_in, int n_out, int ncols, cudaStream_t s) {
     const PairMat m0{(const uint8_t*) w, y, kNativeI8Row, n_out}, m1{(const uint8_t*) w, y, kNativeI8Row, 0};
+#if BASALT_CUDA_CC < 90
+    // a dense_sk shape (n_in 2048/4096, n_out a multiple of 8) runs its T <= 8 windows through dense_sk on Ada,
+    // so the wide window must take dense_sk's tree, whatever layout a Blackwell card would pick for the shape:
+    // K = 2048 is the pair kernel's tree (kWideTile, (c0+c2)+(c1+c3) per hb), K = 4096 the one-matrix kernel's
+    // 24-role chain (kWideOne).  The layouts of two and many roles would break the T-contract - the two red
+    // shapes of the 2026-12-06 run are exactly that mistake.  Other n_in have no dense_sk route: the mirror of
+    // the layout below matches the tile loop their narrow windows run, as it does on sm_90+.
+    if (dense_sk_supported(n_in, kMaxCols, n_out, 0, w, nullptr, x)) {
+        if (n_in == 2048)
+            return two_ctas(2 * 8 * 512, n_in) ? launch_wide<2, kWideTile, 8>(m0, m1, x, n_in, ncols, s)
+                                               : launch_wide<2, kWideTile, 16>(m0, m1, x, n_in, ncols, s);
+        return launch_wide_nb<6, kWideOne, 4>(m0, m1, x, n_in, ncols, s);
+    }
+#endif
     if (one_ok<kNativeI8Row>(w, n_in, n_out)) return launch_wide_nb<6, kWideOne, 4>(m0, m1, x, n_in, ncols, s);   // (24 roles a warp: no shared-memory exchange)
     if (2 * 16 * (n_in / 256) * Fmt<kNativeI8Row>::SB <= 90 * 1024) return two_ctas(2 * 8 * 512, n_in) ? launch_wide<2, kWideTile, 8>(m0, m1, x, n_in, ncols, s)
                                                          : launch_wide<2, kWideTile, 16>(m0, m1, x, n_in, ncols, s);
@@ -1523,23 +1708,13 @@ void launch_wide_one(const void* w, const void* x, float* y, int n_in, int n_out
 #ifndef FZ_DEV_ONLY   // host side: another translation unit (the mid chain) takes only the device code
 
 bool dense_tc_supported(int t, int n_in) noexcept {
-#if BASALT_CUDA_CC < 90
-    (void) t; (void) n_in;
-    return false;
-#else
     return n_in > 0 && n_in % 512 == 0 &&
            (t == 12 || t == 13 || t == 14 || t == 23 || t == 21 || t == 11 || t == 42 || t == 8 || t == kNativeI8Row);
-#endif
 }
 
 bool dense_tc_supported(int t, int n_in, int n_out, const void* w) noexcept {
-#if BASALT_CUDA_CC < 90
-    (void) t; (void) n_in; (void) n_out; (void) w;
-    return false;
-#else
     if (w == nullptr || n_out < 1 || ((uintptr_t) w & 3) != 0) return false;
     return dense_tc_supported(t, n_in);
-#endif
 }
 
 bool dense_tc_type_on(int t) noexcept {
@@ -1595,6 +1770,9 @@ void dense_tc(int type, const void* w, const void* x, float* y, int n_in, int n_
         dense_sk(w, y, n_out, nullptr, nullptr, 0, x, n_in, ncols, stream);
         return;
     }
+    // the wide kernels: cp.async.bulk staging on sm_90+, dtc_stage_rows' cp.async arm below it (the wide kernels'
+    // note).  The tree follows the narrow window's route: launch_wide_one mirrors the layout, and on Ada it takes
+    // dense_sk's tree on the dense_sk shapes.
     if (ncols > kMaxCols && wide_ok(type, w, x, n_in) && dense_tc_supported(type, n_in, n_out, w)) {
         launch_wide_one(w, x, y, n_in, n_out, ncols, (cudaStream_t) stream);
         const cudaError_t e = cudaGetLastError();
@@ -1611,10 +1789,6 @@ void dense_tc(int type, const void* w, const void* x, float* y, int n_in, int n_
 }
 
 bool dense_tc_pair_supported(int t0, int t1, int n_in) noexcept {
-#if BASALT_CUDA_CC < 90
-    (void) t0; (void) t1; (void) n_in;
-    return false;
-#endif
     auto ok = [&](int t) {
         return t == 12 || t == 13 || t == 14 || t == 21 || t == 23 || t == 11 || t == 42 || t == 8 || t == kNativeI8Row;
     };
@@ -1677,6 +1851,12 @@ void dense_tc_pair(int t0, const void* w0, float* y0, int n_out0, int t1, const 
         dense_sk(w0, y0, n_out0, w1, y1, n_out1, x_q8_1, n_in, ncols, stream);
         return;
     }
+    // a pair of int8-row matrices past kMaxCols columns: the wide launch over both, dense_tc_pair_block's tree
+#if BASALT_CUDA_CC >= 90   // pair wide windows ride the kWideTile tree alone (dense_tc_pair_block's), which matches
+                            // a narrow pair window's route at K = 2048 but not at K = 4096, where dense_sk's
+                            // two-matrix call runs the 24-role chain: until that pair tree's wide counterpart is
+                            // proven, Ada runs the pair chunked through dense_sk below (its note), whose columns
+                            // are bitwise the narrow call's by construction
     if (ncols > kMaxCols && t0 == kNativeI8Row && t1 == kNativeI8Row && wide_ok(t0, w0, x_q8_1, n_in) &&
         wide_ok(t1, w1, x_q8_1, n_in) && dense_tc_pair_supported(t0, t1, n_in)) {
         const PairMat m0{(const uint8_t*) w0, y0, t0, n_out0}, m1{(const uint8_t*) w1, y1, t1, n_out1};
@@ -1689,6 +1869,18 @@ void dense_tc_pair(int t0, const void* w0, float* y0, int n_out0, int t1, const 
         }
         return;
     }
+#endif
+#if BASALT_CUDA_CC < 90   // dense_tc's wide int8-row note above: a pair window runs through dense_sk's two-matrix
+                            // call, which holds the pinned tree for both matrices, for the same reason
+    if (ncols > kMaxCols && t0 == kNativeI8Row && t1 == kNativeI8Row &&
+        dense_sk_supported(n_in, kMaxCols, n_out0, n_out1, w0, w1, x_q8_1)) {
+        const size_t xrow = (size_t) (n_in / 32) * 36;
+        for (int c0 = 0; c0 < ncols; c0 += kMaxCols)
+            dense_sk(w0, y0 + (size_t) c0 * n_out0, n_out0, w1, y1 + (size_t) c0 * n_out1, n_out1,
+                     (const uint8_t*) x_q8_1 + (size_t) c0 * xrow, n_in, std::min(kMaxCols, ncols - c0), stream);
+        return;
+    }
+#endif
     const size_t xrow = (size_t) (n_in / 32) * 36;
     for (int c0 = 0; c0 < std::max(ncols, 1); c0 += kMaxCols)
         dense_tc_pair_tile(t0, w0, y0 + (size_t) c0 * n_out0, n_out0, t1, w1, y1 + (size_t) c0 * n_out1, n_out1,
