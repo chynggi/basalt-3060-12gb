@@ -68,6 +68,12 @@ inline size_t pair_slot(uint64_t key, uint64_t mask) { return (size_t) (((key * 
 
 }  // namespace
 
+void Tokenizer::clear_segments() {
+    segment_index_.clear();
+    segments_.clear();
+    segment_bytes_ = 0;
+}
+
 bool Tokenizer::load(std::string_view vocab_json, std::string_view merges_txt, std::string_view types_json,
                      std::string& err) {
     raw_.clear();
@@ -79,6 +85,7 @@ bool Tokenizer::load(std::string_view vocab_json, std::string_view merges_txt, s
     memo_used_ = 0;
     memo_keys_.clear();
     memo_ids_.clear();
+    clear_segments();
     std::fill(byte_id_, byte_id_ + 256, -1);
     (void) tokenizer::cpt_flag_table();   // built here, not on the first request
 
@@ -384,6 +391,19 @@ void Tokenizer::memo_grow() {
 }
 
 bool Tokenizer::encode_plain(std::string_view text, std::vector<int32_t>& out, std::string& err) {
+    // Special tokens and explicit cuts have already delimited this run.
+    constexpr size_t max_bytes = 64u << 20, max_entries = 2048;
+    const bool cache = text.size() >= 64 && text.size() <= (4u << 20);
+    if (cache) {
+        const auto hit = segment_index_.find(text);
+        if (hit != segment_index_.end()) {
+            const auto node = hit->second;
+            out.insert(out.end(), node->ids.begin(), node->ids.end());
+            segments_.splice(segments_.begin(), segments_, node);
+            return true;
+        }
+    }
+    const size_t first = out.size();
     pretokenize_(text.data(), text.size(), ends_);
     size_t begin = 0;
     for (const size_t end : ends_) {
@@ -422,6 +442,17 @@ bool Tokenizer::encode_plain(std::string_view text, std::vector<int32_t>& out, s
             memo_ids_.insert(memo_ids_.end(), out.begin() + (std::ptrdiff_t) before, out.end());
             ++memo_used_;
         }
+    }
+    if (cache) {
+        const size_t bytes = text.size() + (out.size() - first) * sizeof(int32_t);
+        while (segments_.size() >= max_entries || segment_bytes_ + bytes > max_bytes) {
+            segment_bytes_ -= segments_.back().bytes();
+            segment_index_.erase(segments_.back().text);
+            segments_.pop_back();
+        }
+        segments_.push_front({std::string(text), {out.begin() + (std::ptrdiff_t) first, out.end()}});
+        segment_index_.emplace(segments_.front().text, segments_.begin());
+        segment_bytes_ += bytes;
     }
     return true;
 }
