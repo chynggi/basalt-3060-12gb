@@ -2,7 +2,7 @@
 
 ## Basalt 3060 12GB (en)
 
-A turnkey, MIT-licensed fork of the Basalt inference engine for one NVIDIA RTX 3060 12GB (Ampere, sm_86) with 32GB of RAM. With the MTP drafter (spec 2) it runs Qwen4-35B-A3B Q4_K_M at up to 83.6 tok/s struct / 56.1 tok/s conv on Windows, with 0% of experts read from the SSD.
+A turnkey, MIT-licensed fork of the Basalt inference engine for one NVIDIA RTX 3060 12GB (Ampere, sm_86) with 32GB of RAM. With the MTP drafter it runs Qwen4-35B-A3B Q4_K_M at up to 83.6 tok/s struct / 56.1 tok/s conv on Windows (spec 2) and 64 / 93 / 63 tok/s conv / struct / prose on Linux (spec 3, CUDA 13.5), peaking at 117 tok/s struct (spec 8), with 0% of experts read from the SSD.
 
 **Measured results**
 
@@ -14,17 +14,22 @@ A turnkey, MIT-licensed fork of the Basalt inference engine for one NVIDIA RTX 3
 | conv (baseline spec 0) | 43.9 | 1,048 tokens |
 | prefill 4096 | 1,177 / 1,093 | engine / wall |
 | prefill 16384 | 2,183 / 2,005 | engine / wall |
+| Linux conv (MTP spec 3) | 64 | second host, CUDA 13.5, n=1 |
+| Linux struct (MTP spec 3) | 93 | same host |
+| Linux prose (MTP spec 3) | 63 | same host |
+| Linux struct (MTP spec 8) | 117 | structured-output peak |
+| Linux prefill 16384 | 2,632 | engine, spec 3 |
 
 ### What it is
 
 - The sm_86 port comes from giocom/basalt-3060X2 (branch sm86-rtx3060, commit 6b354c3), validated there on 2x RTX 3060 + 125GB RAM.
-- This fork adds a native Windows MSVC build script, one-card configs, a Qwen4 GGUF converter, and measured numbers for a single card.
-- Engine 0.6.2, CUDA 13.0.48, MSVC 19.44, C++/CUDA, MIT license. No model weights are shipped.
+- This fork adds native Windows MSVC and Linux build scripts, one-card configs, a Qwen4 GGUF converter, and measured numbers for a single card.
+- Engine 0.6.2, C++/CUDA, MIT license: MSVC 19.44 with CUDA 13.0.48 on Windows, gcc 16 with CUDA 13.5 on Linux. No model weights are shipped.
 
 ### Requirements
 
-- Windows 10/11 x64 with an NVIDIA driver that supports CUDA 13 (tested: 616.92).
-- CUDA 13 runtime DLLs cublas64_13.dll and cublasLt64_13.dll, plus the VC++ 2015-2022 x64 runtime.
+- Windows 10/11 x64 or Linux x64 with an NVIDIA driver that supports CUDA 13 (tested: 616.92 on Windows, 620.73 on Linux).
+- CUDA 13 runtime: cublas64_13.dll and cublasLt64_13.dll plus the VC++ 2015-2022 x64 runtime on Windows; libcudart.so.13, libcublas.so.13 and libcublasLt.so.13 on Linux (system toolkit or pip wheels, see the Linux guide).
 - 32GB of system RAM is the tested minimum for Qwen4-35B-A3B Q4 with this fork.
 
 ### Known limits
@@ -47,6 +52,11 @@ A turnkey, MIT-licensed fork of the Basalt inference engine for one NVIDIA RTX 3
 | conv (baseline spec 0) | 43.9 | 1,048 tokens |
 | prefill 4096 | 1,177 / 1,093 | engine / wall |
 | prefill 16384 | 2,183 / 2,005 | engine / wall |
+| Linux conv (MTP spec 3) | 64 | second host, CUDA 13.5, n=1 |
+| Linux struct (MTP spec 3) | 93 | same host |
+| Linux prose (MTP spec 3) | 63 | same host |
+| Linux struct (MTP spec 8) | 117 | structured-output peak |
+| Linux prefill 16384 | 2,632 | engine, spec 3 |
 
 ### 这是什么
 
@@ -80,6 +90,11 @@ A turnkey, MIT-licensed fork of the Basalt inference engine for one NVIDIA RTX 3
 | conv (baseline spec 0) | 43.9 | 1,048 tokens |
 | prefill 4096 | 1,177 / 1,093 | engine / wall |
 | prefill 16384 | 2,183 / 2,005 | engine / wall |
+| Linux conv (MTP spec 3) | 64 | second host, CUDA 13.5, n=1 |
+| Linux struct (MTP spec 3) | 93 | same host |
+| Linux prose (MTP spec 3) | 63 | same host |
+| Linux struct (MTP spec 8) | 117 | structured-output peak |
+| Linux prefill 16384 | 2,632 | engine, spec 3 |
 
 ### यह क्या है
 
@@ -113,6 +128,11 @@ Un fork MIT listo para usar del motor Basalt para una NVIDIA RTX 3060 12GB (Ampe
 | conv (baseline spec 0) | 43.9 | 1,048 tokens |
 | prefill 4096 | 1,177 / 1,093 | engine / wall |
 | prefill 16384 | 2,183 / 2,005 | engine / wall |
+| Linux conv (MTP spec 3) | 64 | second host, CUDA 13.5, n=1 |
+| Linux struct (MTP spec 3) | 93 | same host |
+| Linux prose (MTP spec 3) | 63 | same host |
+| Linux struct (MTP spec 8) | 117 | structured-output peak |
+| Linux prefill 16384 | 2,632 | engine, spec 3 |
 
 ### Qué es
 
@@ -146,6 +166,11 @@ Un fork MIT listo para usar del motor Basalt para una NVIDIA RTX 3060 12GB (Ampe
 | conv (baseline spec 0) | 43.9 | 1,048 tokens |
 | prefill 4096 | 1,177 / 1,093 | engine / wall |
 | prefill 16384 | 2,183 / 2,005 | engine / wall |
+| Linux conv (MTP spec 3) | 64 | second host, CUDA 13.5, n=1 |
+| Linux struct (MTP spec 3) | 93 | same host |
+| Linux prose (MTP spec 3) | 63 | same host |
+| Linux struct (MTP spec 8) | 117 | structured-output peak |
+| Linux prefill 16384 | 2,632 | engine, spec 3 |
 
 ### ما هذا
 
@@ -179,6 +204,11 @@ Fork MIT pronto para usar do motor Basalt para uma NVIDIA RTX 3060 12GB (Ampere,
 | conv (baseline spec 0) | 43.9 | 1,048 tokens |
 | prefill 4096 | 1,177 / 1,093 | engine / wall |
 | prefill 16384 | 2,183 / 2,005 | engine / wall |
+| Linux conv (MTP spec 3) | 64 | second host, CUDA 13.5, n=1 |
+| Linux struct (MTP spec 3) | 93 | same host |
+| Linux prose (MTP spec 3) | 63 | same host |
+| Linux struct (MTP spec 8) | 117 | structured-output peak |
+| Linux prefill 16384 | 2,632 | engine, spec 3 |
 
 ### O que é
 
@@ -200,7 +230,7 @@ Fork MIT pronto para usar do motor Basalt para uma NVIDIA RTX 3060 12GB (Ampere,
 
 ## Basalt 3060 12GB (ru)
 
-Готовый MIT-форк движка Basalt для одной NVIDIA RTX 3060 12GB (Ampere, sm_86) с 32 ГБ ОЗУ. С MTP-драфтером (spec 2) выдаёт до 83.6 ток/с (struct) / 56.1 ток/с (chat) под Windows; 0% экспертов читается с SSD.
+Готовый MIT-форк движка Basalt для одной NVIDIA RTX 3060 12GB (Ampere, sm_86) с 32 ГБ ОЗУ. С MTP-драфтером выдаёт до 83.6 ток/с (struct) / 56.1 ток/с (chat) под Windows (spec 2) и 64 / 93 / 63 ток/с (conv / struct / prose) под Linux (spec 3, CUDA 13.5) с пиком 117 ток/с struct (spec 8); 0% экспертов читается с SSD.
 
 **Измеренные результаты**
 
@@ -212,17 +242,22 @@ Fork MIT pronto para usar do motor Basalt para uma NVIDIA RTX 3060 12GB (Ampere,
 | conv (baseline spec 0) | 43.9 | 1,048 tokens |
 | prefill 4096 | 1,177 / 1,093 | engine / wall |
 | prefill 16384 | 2,183 / 2,005 | engine / wall |
+| Linux conv (MTP spec 3) | 64 | second host, CUDA 13.5, n=1 |
+| Linux struct (MTP spec 3) | 93 | same host |
+| Linux prose (MTP spec 3) | 63 | same host |
+| Linux struct (MTP spec 8) | 117 | structured-output peak |
+| Linux prefill 16384 | 2,632 | engine, spec 3 |
 
 ### Что это
 
 - Порт sm_86 взят из giocom/basalt-3060X2 (ветка sm86-rtx3060, коммит 6b354c3), где он проверен на 2x RTX 3060 и 125 ГБ ОЗУ.
-- Этот форк добавляет нативную сборку MSVC для Windows, конфиги на одну карту, конвертер GGUF Qwen4 и измеренные цифры.
-- Движок 0.6.2, CUDA 13.0.48, MSVC 19.44, C++/CUDA, лицензия MIT. Веса модели не входят.
+- Этот форк добавляет нативные скрипты сборки MSVC (Windows) и Linux, конфиги на одну карту, конвертер GGUF Qwen4 и измеренные цифры.
+- Движок 0.6.2, C++/CUDA, лицензия MIT: MSVC 19.44 + CUDA 13.0.48 на Windows, gcc 16 + CUDA 13.5 на Linux. Веса модели не входят.
 
 ### Требования
 
-- Windows 10/11 x64 и драйвер NVIDIA с поддержкой CUDA 13 (проверено на 616.92).
-- DLL рантайма CUDA 13: cublas64_13.dll и cublasLt64_13.dll, плюс рантайм VC++ 2015-2022 x64.
+- Windows 10/11 x64 или Linux x64 и драйвер NVIDIA с поддержкой CUDA 13 (проверено на 616.92 и 620.73).
+- Рантайм CUDA 13: DLL cublas64_13.dll и cublasLt64_13.dll плюс VC++ 2015-2022 x64 на Windows; libcudart.so.13, libcublas.so.13 и libcublasLt.so.13 на Linux (системный toolkit или pip-колёса, см. Linux-гайд).
 - 32 ГБ ОЗУ — проверенный минимум для Qwen4-35B-A3B Q4 в этом форке.
 
 ### Известные ограничения
@@ -245,6 +280,11 @@ NVIDIA RTX 3060 12GB（Ampere、sm_86）1枚と 32GB メモリ向けの MIT フ�
 | conv (baseline spec 0) | 43.9 | 1,048 tokens |
 | prefill 4096 | 1,177 / 1,093 | engine / wall |
 | prefill 16384 | 2,183 / 2,005 | engine / wall |
+| Linux conv (MTP spec 3) | 64 | second host, CUDA 13.5, n=1 |
+| Linux struct (MTP spec 3) | 93 | same host |
+| Linux prose (MTP spec 3) | 63 | same host |
+| Linux struct (MTP spec 8) | 117 | structured-output peak |
+| Linux prefill 16384 | 2,632 | engine, spec 3 |
 
 ### 概要
 
@@ -278,6 +318,11 @@ Fork MIT prêt à l'emploi du moteur Basalt pour une NVIDIA RTX 3060 12GB (Amper
 | conv (baseline spec 0) | 43.9 | 1,048 tokens |
 | prefill 4096 | 1,177 / 1,093 | engine / wall |
 | prefill 16384 | 2,183 / 2,005 | engine / wall |
+| Linux conv (MTP spec 3) | 64 | second host, CUDA 13.5, n=1 |
+| Linux struct (MTP spec 3) | 93 | same host |
+| Linux prose (MTP spec 3) | 63 | same host |
+| Linux struct (MTP spec 8) | 117 | structured-output peak |
+| Linux prefill 16384 | 2,632 | engine, spec 3 |
 
 ### Présentation
 
@@ -311,6 +356,11 @@ MIT-Fork der Basalt-Engine für eine NVIDIA RTX 3060 12GB (Ampere, sm_86) mit 32
 | conv (baseline spec 0) | 43.9 | 1,048 tokens |
 | prefill 4096 | 1,177 / 1,093 | engine / wall |
 | prefill 16384 | 2,183 / 2,005 | engine / wall |
+| Linux conv (MTP spec 3) | 64 | second host, CUDA 13.5, n=1 |
+| Linux struct (MTP spec 3) | 93 | same host |
+| Linux prose (MTP spec 3) | 63 | same host |
+| Linux struct (MTP spec 8) | 117 | structured-output peak |
+| Linux prefill 16384 | 2,632 | engine, spec 3 |
 
 ### Was das ist
 
@@ -344,6 +394,11 @@ Fork MIT Basalt untuk satu NVIDIA RTX 3060 12GB (Ampere, sm_86) dengan 32GB RAM.
 | conv (baseline spec 0) | 43.9 | 1,048 tokens |
 | prefill 4096 | 1,177 / 1,093 | engine / wall |
 | prefill 16384 | 2,183 / 2,005 | engine / wall |
+| Linux conv (MTP spec 3) | 64 | second host, CUDA 13.5, n=1 |
+| Linux struct (MTP spec 3) | 93 | same host |
+| Linux prose (MTP spec 3) | 63 | same host |
+| Linux struct (MTP spec 8) | 117 | structured-output peak |
+| Linux prefill 16384 | 2,632 | engine, spec 3 |
 
 ### Apa ini
 
@@ -377,6 +432,11 @@ Fork MIT Basalt untuk satu NVIDIA RTX 3060 12GB (Ampere, sm_86) dengan 32GB RAM.
 | conv (baseline spec 0) | 43.9 | 1,048 tokens |
 | prefill 4096 | 1,177 / 1,093 | engine / wall |
 | prefill 16384 | 2,183 / 2,005 | engine / wall |
+| Linux conv (MTP spec 3) | 64 | second host, CUDA 13.5, n=1 |
+| Linux struct (MTP spec 3) | 93 | same host |
+| Linux prose (MTP spec 3) | 63 | same host |
+| Linux struct (MTP spec 8) | 117 | structured-output peak |
+| Linux prefill 16384 | 2,632 | engine, spec 3 |
 
 ### এটি কী
 
@@ -410,6 +470,11 @@ Fork MIT Basalt untuk satu NVIDIA RTX 3060 12GB (Ampere, sm_86) dengan 32GB RAM.
 | conv (baseline spec 0) | 43.9 | 1,048 tokens |
 | prefill 4096 | 1,177 / 1,093 | engine / wall |
 | prefill 16384 | 2,183 / 2,005 | engine / wall |
+| Linux conv (MTP spec 3) | 64 | second host, CUDA 13.5, n=1 |
+| Linux struct (MTP spec 3) | 93 | same host |
+| Linux prose (MTP spec 3) | 63 | same host |
+| Linux struct (MTP spec 8) | 117 | structured-output peak |
+| Linux prefill 16384 | 2,632 | engine, spec 3 |
 
 ### یہ کیا ہے
 
@@ -443,6 +508,11 @@ NVIDIA RTX 3060 12GB(Ampere, sm_86) 한 장과 32GB RAM용 MIT 포크입니다. 
 | conv (baseline spec 0) | 43.9 | 1,048 tokens |
 | prefill 4096 | 1,177 / 1,093 | engine / wall |
 | prefill 16384 | 2,183 / 2,005 | engine / wall |
+| Linux conv (MTP spec 3) | 64 | second host, CUDA 13.5, n=1 |
+| Linux struct (MTP spec 3) | 93 | same host |
+| Linux prose (MTP spec 3) | 63 | same host |
+| Linux struct (MTP spec 8) | 117 | structured-output peak |
+| Linux prefill 16384 | 2,632 | engine, spec 3 |
 
 ### 무엇인가
 
@@ -476,6 +546,11 @@ Tek NVIDIA RTX 3060 12GB (Ampere, sm_86) ve 32GB RAM için MIT çatalı. MTP (sp
 | conv (baseline spec 0) | 43.9 | 1,048 tokens |
 | prefill 4096 | 1,177 / 1,093 | engine / wall |
 | prefill 16384 | 2,183 / 2,005 | engine / wall |
+| Linux conv (MTP spec 3) | 64 | second host, CUDA 13.5, n=1 |
+| Linux struct (MTP spec 3) | 93 | same host |
+| Linux prose (MTP spec 3) | 63 | same host |
+| Linux struct (MTP spec 8) | 117 | structured-output peak |
+| Linux prefill 16384 | 2,632 | engine, spec 3 |
 
 ### Nedir
 
@@ -509,6 +584,11 @@ Bản fork MIT của engine Basalt cho một NVIDIA RTX 3060 12GB (Ampere, sm_86
 | conv (baseline spec 0) | 43.9 | 1,048 tokens |
 | prefill 4096 | 1,177 / 1,093 | engine / wall |
 | prefill 16384 | 2,183 / 2,005 | engine / wall |
+| Linux conv (MTP spec 3) | 64 | second host, CUDA 13.5, n=1 |
+| Linux struct (MTP spec 3) | 93 | same host |
+| Linux prose (MTP spec 3) | 63 | same host |
+| Linux struct (MTP spec 8) | 117 | structured-output peak |
+| Linux prefill 16384 | 2,632 | engine, spec 3 |
 
 ### Đây là gì
 
@@ -542,6 +622,11 @@ Bản fork MIT của engine Basalt cho một NVIDIA RTX 3060 12GB (Ampere, sm_86
 | conv (baseline spec 0) | 43.9 | 1,048 tokens |
 | prefill 4096 | 1,177 / 1,093 | engine / wall |
 | prefill 16384 | 2,183 / 2,005 | engine / wall |
+| Linux conv (MTP spec 3) | 64 | second host, CUDA 13.5, n=1 |
+| Linux struct (MTP spec 3) | 93 | same host |
+| Linux prose (MTP spec 3) | 63 | same host |
+| Linux struct (MTP spec 8) | 117 | structured-output peak |
+| Linux prefill 16384 | 2,632 | engine, spec 3 |
 
 ### हे काय आहे
 
@@ -575,6 +660,11 @@ Bản fork MIT của engine Basalt cho một NVIDIA RTX 3060 12GB (Ampere, sm_86
 | conv (baseline spec 0) | 43.9 | 1,048 tokens |
 | prefill 4096 | 1,177 / 1,093 | engine / wall |
 | prefill 16384 | 2,183 / 2,005 | engine / wall |
+| Linux conv (MTP spec 3) | 64 | second host, CUDA 13.5, n=1 |
+| Linux struct (MTP spec 3) | 93 | same host |
+| Linux prose (MTP spec 3) | 63 | same host |
+| Linux struct (MTP spec 8) | 117 | structured-output peak |
+| Linux prefill 16384 | 2,632 | engine, spec 3 |
 
 ### ఇది ఏమిటి
 
@@ -608,6 +698,11 @@ Fork ya MIT tayari kutumika ya injini ya Basalt kwa NVIDIA RTX 3060 12GB moja (A
 | conv (baseline spec 0) | 43.9 | 1,048 tokens |
 | prefill 4096 | 1,177 / 1,093 | engine / wall |
 | prefill 16384 | 2,183 / 2,005 | engine / wall |
+| Linux conv (MTP spec 3) | 64 | second host, CUDA 13.5, n=1 |
+| Linux struct (MTP spec 3) | 93 | same host |
+| Linux prose (MTP spec 3) | 63 | same host |
+| Linux struct (MTP spec 8) | 117 | structured-output peak |
+| Linux prefill 16384 | 2,632 | engine, spec 3 |
 
 ### Hii ni nini
 
@@ -641,6 +736,11 @@ Fork na MIT da ke shirye don amfani da injin Basalt don NVIDIA RTX 3060 12GB ɗa
 | conv (baseline spec 0) | 43.9 | 1,048 tokens |
 | prefill 4096 | 1,177 / 1,093 | engine / wall |
 | prefill 16384 | 2,183 / 2,005 | engine / wall |
+| Linux conv (MTP spec 3) | 64 | second host, CUDA 13.5, n=1 |
+| Linux struct (MTP spec 3) | 93 | same host |
+| Linux prose (MTP spec 3) | 63 | same host |
+| Linux struct (MTP spec 8) | 117 | structured-output peak |
+| Linux prefill 16384 | 2,632 | engine, spec 3 |
 
 ### Menene wannan
 
@@ -674,6 +774,11 @@ Fork na MIT da ke shirye don amfani da injin Basalt don NVIDIA RTX 3060 12GB ɗa
 | conv (baseline spec 0) | 43.9 | 1,048 tokens |
 | prefill 4096 | 1,177 / 1,093 | engine / wall |
 | prefill 16384 | 2,183 / 2,005 | engine / wall |
+| Linux conv (MTP spec 3) | 64 | second host, CUDA 13.5, n=1 |
+| Linux struct (MTP spec 3) | 93 | same host |
+| Linux prose (MTP spec 3) | 63 | same host |
+| Linux struct (MTP spec 8) | 117 | structured-output peak |
+| Linux prefill 16384 | 2,632 | engine, spec 3 |
 
 ### ਇਹ ਕੀ ਹੈ
 
@@ -707,6 +812,11 @@ Isang handa-na-gamitin na MIT fork ng Basalt engine para sa isang NVIDIA RTX 306
 | conv (baseline spec 0) | 43.9 | 1,048 tokens |
 | prefill 4096 | 1,177 / 1,093 | engine / wall |
 | prefill 16384 | 2,183 / 2,005 | engine / wall |
+| Linux conv (MTP spec 3) | 64 | second host, CUDA 13.5, n=1 |
+| Linux struct (MTP spec 3) | 93 | same host |
+| Linux prose (MTP spec 3) | 63 | same host |
+| Linux struct (MTP spec 8) | 117 | structured-output peak |
+| Linux prefill 16384 | 2,632 | engine, spec 3 |
 
 ### Ano ito
 
@@ -740,6 +850,11 @@ Isang handa-na-gamitin na MIT fork ng Basalt engine para sa isang NVIDIA RTX 306
 | conv (baseline spec 0) | 43.9 | 1,048 tokens |
 | prefill 4096 | 1,177 / 1,093 | engine / wall |
 | prefill 16384 | 2,183 / 2,005 | engine / wall |
+| Linux conv (MTP spec 3) | 64 | second host, CUDA 13.5, n=1 |
+| Linux struct (MTP spec 3) | 93 | same host |
+| Linux prose (MTP spec 3) | 63 | same host |
+| Linux struct (MTP spec 8) | 117 | structured-output peak |
+| Linux prefill 16384 | 2,632 | engine, spec 3 |
 
 ### இது என்ன
 
@@ -773,6 +888,11 @@ Isang handa-na-gamitin na MIT fork ng Basalt engine para sa isang NVIDIA RTX 306
 | conv (baseline spec 0) | 43.9 | 1,048 tokens |
 | prefill 4096 | 1,177 / 1,093 | engine / wall |
 | prefill 16384 | 2,183 / 2,005 | engine / wall |
+| Linux conv (MTP spec 3) | 64 | second host, CUDA 13.5, n=1 |
+| Linux struct (MTP spec 3) | 93 | same host |
+| Linux prose (MTP spec 3) | 63 | same host |
+| Linux struct (MTP spec 8) | 117 | structured-output peak |
+| Linux prefill 16384 | 2,632 | engine, spec 3 |
 
 ### این چیست
 
@@ -806,6 +926,11 @@ One ready-to-use MIT fork of Basalt engine for one NVIDIA RTX 3060 12GB (Ampere,
 | conv (baseline spec 0) | 43.9 | 1,048 tokens |
 | prefill 4096 | 1,177 / 1,093 | engine / wall |
 | prefill 16384 | 2,183 / 2,005 | engine / wall |
+| Linux conv (MTP spec 3) | 64 | second host, CUDA 13.5, n=1 |
+| Linux struct (MTP spec 3) | 93 | same host |
+| Linux prose (MTP spec 3) | 63 | same host |
+| Linux struct (MTP spec 8) | 117 | structured-output peak |
+| Linux prefill 16384 | 2,632 | engine, spec 3 |
 
 ### Wetin dis be
 

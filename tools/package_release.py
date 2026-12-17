@@ -3,7 +3,8 @@
 
 Run from a tree that has been built (the executables are in bin/). The archive holds one top-level directory with the
 executables, the server and the Python files it imports, the expert profiles, draft vocabularies and bench fixtures,
-the requirements, the licences and the docs. No CUDA libraries and no Python environment are packed.
+the one-card configs, the build and converter scripts, the requirements, the licences and the docs. No CUDA libraries
+and no Python environment are packed.
 
     python tools/package_release.py --tag v0.3.1 --platform linux-x64 [--root DIR] [--out DIR]
 
@@ -21,7 +22,7 @@ from pathlib import Path
 EXECUTABLES = ("basalt", "basalt-bench", "basalt-probe", "basalt-vision")
 TOOLS = ("tools/tokenizer.py", "tools/model_file.py", "tools/migrations/config_v1_to_v2.py")
 FILES = ("requirements.txt", "LICENSE", "THIRD_PARTY_LICENSES", "README.md")
-TREES = ("serve", "data/profiles", "data/draft-vocab", "data/bench", "docs")
+TREES = ("serve", "data/profiles", "data/draft-vocab", "data/bench", "docs", "configs", "scripts")
 SKIP_DIRS = {"__pycache__", "tests", "img", "community", "assets"}   # docs/img, docs/community, docs/assets are web-only
 SKIP_SUFFIXES = (".pyc",)
 
@@ -61,7 +62,7 @@ def main() -> int:
     ap.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1], help="the built tree")
     ap.add_argument("--out", type=Path, default=Path("dist"))
     a = ap.parse_args()
-    if not re.fullmatch(r"v\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?", a.tag):
+    if not re.fullmatch(r"v\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?", a.tag):
         sys.exit(f"package_release: tag {a.tag!r} is not of the form v0.3.1")
     cmake_text = (a.root / "CMakeLists.txt").read_text(encoding="utf-8")
     version = re.search(r"project\(basalt VERSION (\S+)", cmake_text)

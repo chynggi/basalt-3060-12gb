@@ -1,4 +1,5 @@
-"""Unit tests for community_calibrate, serve_soak, greedy_identity, ppl_gate, check_isa_isolation, and CMake invariants."""
+"""Unit tests for community_calibrate, serve_soak, greedy_identity, ppl_gate, check_isa_isolation,
+package_release, and CMake invariants."""
 import argparse
 import contextlib
 import io
@@ -11,6 +12,7 @@ import tempfile
 import threading
 import time
 import unittest
+import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
@@ -398,6 +400,48 @@ class TestCMakeInvariants(unittest.TestCase):
         vision = (ROOT / "tools" / "vision" / "CMakeLists.txt").read_text(encoding="utf-8")
         self.assertIn("/Zc:__cplusplus", vision)
         self.assertIn("/Zc:preprocessor", vision)
+
+
+class TestPackageRelease(unittest.TestCase):
+    """package_release.py must pack everything a release is started from, not only the executables."""
+
+    def tree(self, d: Path) -> Path:
+        (d / "CMakeLists.txt").write_text("project(basalt VERSION 0.6.2 LANGUAGES CXX)\n", encoding="utf-8")
+        (d / "bin").mkdir()
+        for name in ("basalt", "basalt-bench", "basalt-probe", "basalt-vision"):
+            (d / "bin" / f"{name}.exe").write_bytes(b"x")
+        for rel in ("requirements.txt", "LICENSE", "THIRD_PARTY_LICENSES", "README.md",
+                    "tools/tokenizer.py", "tools/model_file.py", "tools/migrations/config_v1_to_v2.py",
+                    "serve/app.py", "data/profiles/p.prof", "data/draft-vocab/v.txt", "data/bench/conv.ids",
+                    "docs/page.md", "configs/one.json", "scripts/bench.ps1"):
+            (d / rel).parent.mkdir(parents=True, exist_ok=True)
+            (d / rel).write_text("x\n", encoding="utf-8")
+        return d
+
+    def run_pack(self, root: Path, tag: str) -> subprocess.CompletedProcess:
+        return subprocess.run([sys.executable, str(TOOLS / "package_release.py"), "--tag", tag,
+                               "--platform", "windows-x64", "--root", str(root), "--out", str(root / "dist")],
+                              capture_output=True, text=True)
+
+    def test_archive_holds_configs_scripts_and_data(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.tree(Path(tmp))
+            got = self.run_pack(root, "v0.6.2-sm86-win64-r2")   # a fork tag: the suffix carries dashes
+            self.assertEqual(got.returncode, 0, got.stderr)
+            archive = root / "dist" / "basalt-v0.6.2-sm86-win64-r2-windows-x64.zip"
+            self.assertTrue(archive.is_file(), got.stdout)
+            with zipfile.ZipFile(archive) as z:
+                names = z.namelist()
+            top = "basalt-v0.6.2-sm86-win64-r2-windows-x64/"
+            for rel in ("bin/basalt.exe", "tools/model_file.py", "data/profiles/p.prof", "data/bench/conv.ids",
+                        "configs/one.json", "scripts/bench.ps1", "docs/page.md"):
+                self.assertIn(top + rel, names)
+
+    def test_a_tag_that_is_not_a_version_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            got = self.run_pack(self.tree(Path(tmp)), "sm86")
+            self.assertNotEqual(got.returncode, 0)
+            self.assertIn("not of the form", got.stderr)
 
 
 if __name__ == "__main__":

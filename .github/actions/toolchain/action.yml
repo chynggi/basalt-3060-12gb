@@ -137,6 +137,22 @@ runs:
         # an Arm64 runner builds for its own architecture; the x64 runner crosses with its x64 tools
         arch: ${{ runner.arch == 'ARM64' && 'arm64' || 'x64' }}
 
+    # ccache-action extracts its own download with unzip, which the Windows image does not ship, so the binary is
+    # placed on PATH here and the action finds it.
+    - name: ccache (Windows)
+      if: runner.os == 'Windows'
+      shell: pwsh
+      run: |
+        if (Get-Command ccache -ErrorAction SilentlyContinue) { ccache --version; exit 0 }
+        $version = "4.13.6"
+        $zip = Join-Path $env:RUNNER_TEMP "ccache.zip"
+        $dir = Join-Path $env:RUNNER_TEMP "ccache"
+        Invoke-WebRequest -Uri "https://github.com/ccache/ccache/releases/download/v$version/ccache-$version-windows-x86_64.zip" -OutFile $zip
+        Expand-Archive -Path $zip -DestinationPath $dir -Force
+        $exe = Get-ChildItem -Path $dir -Recurse -Filter ccache.exe | Select-Object -First 1
+        Add-Content -Path $env:GITHUB_PATH -Value $exe.DirectoryName
+        & $exe.FullName --version
+
     - uses: hendrikmuhs/ccache-action@e91f31892a1d1b8c44424b1a94c0b7f52d337168 # v1.2.26
       with:
         # One key a job. The action saves under <key>-<timestamp> and restores the newest cache whose name starts with
