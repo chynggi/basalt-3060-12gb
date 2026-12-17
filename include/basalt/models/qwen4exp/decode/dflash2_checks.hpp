@@ -9,6 +9,12 @@
 
 namespace basalt::core {
 
+// A captured block binds slot zero's rings and derives its window start from the device
+// position. A restored prefix may impose a stricter floor until it slides out of view.
+inline bool dflash2_graph_window(int sess, int64_t pos, int64_t window, int64_t min_pos) {
+    return sess == 0 && (min_pos == 0 || min_pos <= pos - window + 1);
+}
+
 /// A tensor entry of meta.dflash2.tensors holding `bytes`: its offset when offset and bytes are non-negative integers,
 /// bytes matches, the offset is even and the span ends inside the section (no wrap).
 inline bool dflash2_span(const Json* t, uint64_t bytes, uint64_t section_bytes, uint64_t& off) {
