@@ -23,13 +23,89 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstring>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
 namespace basalt::core {
 using namespace verify_detail;
+
+struct Verifier::PleAsync {
+    std::mutex mu;
+    std::condition_variable cv_go;
+    std::condition_variable cv_done;
+    std::thread thr;
+    bool stop = false;
+    bool busy = false;
+    int T = 0;
+    bool ok = true;
+    std::string err;
+};
+
+void Verifier::ple_async_start(int T) {
+    if (ple_async_ == nullptr) {
+        ple_async_ = new PleAsync();
+        ple_async_->thr = std::thread([this]() {
+            PleAsync& p = *ple_async_;
+            std::unique_lock<std::mutex> lk(p.mu);
+            for (;;) {
+                p.cv_go.wait(lk, [&] { return p.busy || p.stop; });
+                if (p.stop) return;
+                const int n = p.T;
+                lk.unlock();
+                std::string e;
+                const bool ok = ss_->ple.table->gather_batch(fl_.ple_rows.data(), (size_t) n, h_ple_, e);
+                std::atomic_thread_fence(std::memory_order_seq_cst);
+                basalt::platform::store_fence();
+                *(volatile uint32_t*) (h_flag_ + 8) = 1;
+                lk.lock();
+                p.ok = ok;
+                p.err = std::move(e);
+                p.busy = false;
+                p.cv_done.notify_one();
+            }
+        });
+    }
+    PleAsync& p = *ple_async_;
+    std::unique_lock<std::mutex> lk(p.mu);
+    p.cv_done.wait(lk, [&] { return !p.busy; });
+    p.T = T;
+    p.ok = true;
+    p.err.clear();
+    p.busy = true;
+    lk.unlock();
+    p.cv_go.notify_one();
+}
+
+bool Verifier::ple_async_join(std::string& err) {
+    if (ple_async_ == nullptr) return true;
+    PleAsync& p = *ple_async_;
+    std::unique_lock<std::mutex> lk(p.mu);
+    p.cv_done.wait(lk, [&] { return !p.busy; });
+    if (!p.ok) {
+        if (err.empty()) err = p.err;
+        p.ok = true;
+        p.err.clear();
+        return false;
+    }
+    return true;
+}
+
+void Verifier::ple_async_stop() {
+    if (ple_async_ == nullptr) return;
+    {
+        std::lock_guard<std::mutex> lk(ple_async_->mu);
+        ple_async_->stop = true;
+    }
+    ple_async_->cv_go.notify_one();
+    if (ple_async_->thr.joinable()) ple_async_->thr.join();
+    delete ple_async_;
+    ple_async_ = nullptr;
+}
 
 void Verifier::stage_inputs(int T, const int32_t* tokens, int64_t pos0) {
     using namespace basalt::kernels;
@@ -73,6 +149,8 @@ bool Verifier::run(int T, const int32_t* tokens, int64_t pos0, PoolMultiFn pool,
     std::atomic_thread_fence(std::memory_order_seq_cst);
     auto release_from = [](Verifier* first, Verifier* stop) {
         for (Verifier* s = first; s != stop; s = s->next_) {
+            std::string ple_e;
+            (void) s->ple_async_join(ple_e);
             s->release_gpu_waits(5000);
             (void) s->peer_released();
         }
@@ -90,7 +168,11 @@ bool Verifier::run(int T, const int32_t* tokens, int64_t pos0, PoolMultiFn pool,
             return false;
         }
         if (v->next_ == nullptr && served) served();
-        if (v->next_ == nullptr && !v->commit_early(err)) return false;
+        if (v->next_ == nullptr && !v->commit_early(err)) {
+            std::string ple_e;
+            (void) v->ple_async_join(ple_e);
+            return false;
+        }
         if (!v->run_end(v->next_ == nullptr ? out : nullptr, err)) {
             release_from(v->next_, one_card ? v->next_ : nullptr);
             return false;
@@ -181,7 +263,8 @@ bool Verifier::run_begin(int T, const int32_t* tokens, int64_t pos0, std::string
     }
     lz_pending_ = false;   // the window applies the lazy layers (lazy_on) before their GDN kernels
     // a sampled or penalized request's head sampling queued behind the window now, not after a sync
-    const bool sampled = !sampling_.greedy && sampling_.temperature > 0.0f;
+    const float phase_t = phase_.active() ? phase_.think_temperature : sampling_.temperature;
+    const bool sampled = phase_t > 0.0f && (!sampling_.greedy || phase_.active());
     const bool biased = sampling_.logit_bias != nullptr || sampling_.hanja_bias != nullptr;
     const bool early_sample = le_ >= g.n_layers && head_sampling_ && (sampled || hist_d_ != nullptr || biased);
     // the draft probe: row t asks for the probability of the window's token t + 1
@@ -193,6 +276,7 @@ bool Verifier::run_begin(int T, const int32_t* tokens, int64_t pos0, std::string
         for (int t = 0; t + 1 < T; ++t) h_q_[t] = tokens[t + 1];
     if (early_sample) {
         SamplerParams sp = sampling_;
+        if (phase_.active()) { sp.temperature = phase_.think_temperature; sp.greedy = false; }
         sp.counter = (uint64_t) pos0;
         if (sampled) { sp.top_ids = m_top_; sp.n_top = kTopIds; }
         if (sampler_list_len(sp.top_k, (int) n_vocab_) > kSamplerNarrowMax && sampled && !exact_head_rows(T, err)) {
@@ -232,20 +316,10 @@ bool Verifier::run_begin(int T, const int32_t* tokens, int64_t pos0, std::string
         }
         ar_handoff();
     } else {
-    // the side branch of layer 1's PLE projections (and a stage starting at layer 1) waits for the rows alone
+    // the side branch of layer 1's PLE projections (and a stage starting at layer 1) waits for the rows alone;
+    // collect on a background I/O thread so layer 0's CPU experts run immediately without stalling behind NVMe PLE reads
     const bool ple_early = (ple_side_[ar_off_ ? 1 : 0] || lb_ == 1) && do_ple;
-    if (ple_early) {
-        const Clock::time_point tp = Clock::now();
-        if (!ss.ple.table->gather_batch(ple_rows, (size_t) T, h_ple_, err)) {
-            release_gpu_waits(5000);
-            (void) peer_released();
-            return false;
-        }
-        std::atomic_thread_fence(std::memory_order_seq_cst);
-        basalt::platform::store_fence();
-        *(volatile uint32_t*) (h_flag_ + 8) = 1;
-        ms_host += ms_since(tp);
-    }
+    if (ple_early) ple_async_start(T);
     fl_.ple_early = ple_early;
     }
     return true;
@@ -362,7 +436,7 @@ int Verifier::serve_poll(PoolMultiFn pool, void* user, std::string& err) {
             w.arrive.store(0, std::memory_order_relaxed);
             w.ready.store(0, std::memory_order_relaxed);
             w.blob = nullptr;
-            warm_pool_->idle_start(&warm_job, &w);
+            warm_pool_->idle_start(&warm_job, &w, 2 * warm_pool_->active_workers());
         }
         ms_wait += std::chrono::duration<double, std::milli>(b - a).count();
         ms_pool += ms_since(b);
@@ -412,7 +486,10 @@ bool Verifier::run_end(int32_t* out, std::string& err) {
     // with cudaStreamQuery here would cost decode time (a core calling the driver beside the expert workers).
     const cudaError_t se = cudaStreamSynchronize(cs_);
     gm.mark(-1);
+    std::string ple_err;
+    const bool ple_ok = ple_async_join(ple_err);
     const bool dm_ok = dm_end(err);
+    if (!ple_ok) { err = ple_err; return false; }
     if (!window_intact(err) || !dm_ok) return false;
     if (hs_two_ && head_screened_ && basalt::kernels::q80p_vhead_link_failed(hs_link_)) {
         err = "verify: the peer's share of the head did not answer; the window is discarded; restart the engine";
@@ -464,6 +541,7 @@ bool Verifier::run_end(int32_t* out, std::string& err) {
     }
     if (head_sampling_ && (sampled || hist_d_ != nullptr || biased) && !early_sample) {
         SamplerParams sp = sampling_;
+        if (phase_.active()) sp.temperature = phase_.think_temperature;
         sp.counter = (uint64_t) pos0;
         if (sampled) { sp.top_ids = m_top_; sp.n_top = kTopIds; }
         if (sampler_list_len(sp.top_k, (int) n_vocab_) > kSamplerNarrowMax && sampled && !exact_head_rows(T, err))
@@ -477,6 +555,7 @@ bool Verifier::run_end(int32_t* out, std::string& err) {
     }
     gm.mark(2);
     for (int t = 0; t < T; ++t) out[t] = ((volatile int32_t*) h_out_)[t];
+    if (phase_.enabled) phase_.observe(reinterpret_cast<const int32_t*>(out), T);
     gm.mark(3);
     ++windows;
     progress_at("decode");

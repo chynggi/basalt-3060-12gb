@@ -27,6 +27,7 @@ services:
       - API_KEY=${API_KEY:-}
       - MODEL=${MODEL:-Qwen3.8-FN-UD-Q4_K_XL}
       - MODEL_ALIAS=${MODEL_ALIAS:-qwen3.8-flash-next}
+      - GPUS=${GPUS:-0,1}
       - GPU_MODE=${GPU_MODE:-peer}
       - GPU_SHARE=${GPU_SHARE:-}
       - MAX_LEN=${MAX_LEN:-262144}
@@ -36,6 +37,7 @@ services:
       - SPEC=${SPEC:-MTP}
       - DRAFT_TOKENS=${DRAFT_TOKENS:-7}
       - DRAFTER=${DRAFTER:-}
+      - DRAFT_EXPERTS=${DRAFT_EXPERTS:-}
       - VISION=${VISION:-ON}
       - PLE_IO=${PLE_IO:-}
       - HANJA_FILTER=${HANJA_FILTER:-OFF}
@@ -64,6 +66,7 @@ services:
         if not m.endswith(".basalt"):
             m += ".basalt"
         alias = env_clean("MODEL_ALIAS", "")
+        gpus = env_clean("GPUS", "0,1")
         gpu_mode = env_clean("GPU_MODE", "peer").lower()
         gpu_share = env_clean("GPU_SHARE", "")
         par = int(env_clean("PARALLEL", "2") or "2")
@@ -73,6 +76,7 @@ services:
         spec_mode = env_clean("SPEC", "MTP").upper()
         draft_toks = int(env_clean("DRAFT_TOKENS", "7") or "0")
         drafter = env_clean("DRAFTER", "").lower()
+        draft_experts = env_clean("DRAFT_EXPERTS", "")
         vision_raw = env_clean("VISION", "ON").upper()
         ple_io = env_clean("PLE_IO", "").lower()
         hanja_raw = env_clean("HANJA_FILTER", "OFF").upper()
@@ -94,20 +98,36 @@ services:
         mdl["model"] = "/models/" + m
         if alias:
             mdl["alias"] = alias
-        if gpu_mode:
-            mdl["gpu-mode"] = gpu_mode
-        if gpu_share:
-            mdl["gpu-share"] = gpu_share
-        else:
+        is_single_gpu = ("," not in gpus and gpus.lower() != "all") or gpu_mode in ("", "single", "none", "off")
+        mdl["gpu"] = gpus
+        if is_single_gpu:
+            mdl.pop("gpu-mode", None)
             mdl.pop("gpu-share", None)
+            eng.pop("peer-reserve-mib", None)
+            gpu_mode_str = "single"
+        else:
+            mdl["gpu-mode"] = gpu_mode
+            if gpu_share:
+                mdl["gpu-share"] = gpu_share
+            else:
+                mdl.pop("gpu-share", None)
+            gpu_mode_str = gpu_mode
         mdl["max-context"] = max_len
-        if kv_cache:
-            mdl["kv"] = kv_cache
-
         is_qwen_fn = "qwen3.8-fn" in m.lower() or "flash-next" in m.lower()
         is_qwen4 = "qwen4" in m.lower()
+        is_deepseek = "deepseek" in m.lower()
+        is_glm = "glm" in m.lower()
+
+        if kv_cache and kv_cache not in ("auto", "default") and not is_glm:
+            mdl["kv"] = kv_cache
+        else:
+            mdl.pop("kv", None)
+
         mdl.pop("parallel", None)
-        mdl["max-running"] = par
+        if is_glm:
+            mdl.pop("max-running", None)
+        else:
+            mdl["max-running"] = par
         is_qwen_27b = "27b" in m.lower() or "qwen35" in m.lower()
         if not (is_qwen_fn or is_qwen4):
             # Drop qwen4exp-specific engine flags for other architectures
@@ -115,7 +135,7 @@ services:
                 eng.pop(k, None)
         elif is_qwen4:
             eng["expert-profile-save"] = f"/data/.cache/basalt/learned-{alias or 'qwen4'}.prof"
-        if (is_qwen_fn or is_qwen4) and ple_io in ("ram", "direct"):
+        if (is_qwen_fn or is_qwen4 or is_deepseek) and ple_io in ("ram", "direct"):
             eng["ple-io"] = ple_io
         if (is_qwen_fn or is_qwen4 or is_qwen_27b) and kv_res > 0:
             eng["kv-resident"] = kv_res
@@ -126,6 +146,13 @@ services:
             eng["drafter"] = drafter
         else:
             eng.pop("drafter", None)
+        if is_deepseek:
+            # DeepSeek-V4.1 reserves prefill chunk + margin internally (default 0); drop 700 MiB reserve
+            eng.pop("vram-reserve-mib", None)
+        if is_deepseek and draft_experts != "":
+            eng["draft-experts"] = int(draft_experts)
+        else:
+            eng.pop("draft-experts", None)
 
         if spec_mode in ("OFF", "NONE", "0", "FALSE"):
             eng["spec"] = 0
@@ -173,8 +200,8 @@ services:
         hanja_str = ("ON(-" + hanja_pen + ")") if hanja_raw in ("ON", "TRUE", "1") else "OFF"
         refusal_str = f"ON(project,scale={refusal_scale},{refusal_range[0]}..{refusal_range[1]})" if refusal_on else "OFF"
         print(
-            f"[entrypoint] model=/models/{m} alias={alias_str} gpu-mode={gpu_mode} parallel={par} "
-            f"max-context={max_len} kv={kv_cache} spec={spec_mode}(win={eng.get("spec", "default")}) "
+            f"[entrypoint] model=/models/{m} alias={alias_str} gpu={gpus} gpu-mode={gpu_mode_str} parallel={par} "
+            f"max-context={max_len} kv={mdl.get("kv", "default")} spec={spec_mode}(win={eng.get("spec", "default")}) "
             f"vision={mdl.get("vision", "off")} ple-io={eng.get("ple-io", "direct")} drafter={eng.get("drafter", "auto")} hanja={hanja_str} refusal={refusal_str} "
             f"fit-max={fit_max_raw} think-loop={think_loop} force-call={fcr_raw} evict={cache_evict}",
             flush=True,

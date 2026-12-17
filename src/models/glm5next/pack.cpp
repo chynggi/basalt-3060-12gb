@@ -2,6 +2,7 @@
 #include "models/glm5next/pack.hpp"
 
 #include "basalt/artifact/gguf_reader.hpp"   // ggml_type_name, for what a pack's experts are
+#include "basalt/model/pack_json.hpp"
 
 #include <cstdlib>
 #include <sstream>
@@ -10,8 +11,8 @@ namespace basalt::models::glm5next {
 namespace {
 
 using core::Json;
+using model::pack_json::num_or;
 
-double num_or(const Json* j, double d) { return j && j->is_number() ? j->num() : d; }
 const Json* member(const Json& o, const char* k) { return o.get(k); }
 
 // A per-block float array of the geometry (the SwiGLU clamps). Absent: an empty vector, which the model reads as "no
@@ -319,6 +320,7 @@ bool open_pack(const std::string& path, Pack& p, std::string& err) {
         if (!read_expert_layout(p.file, "mtp/experts.layout", g.n_layers, g.n_expert, p.mtp_experts, err)) return false;
         if (!read_pool_index(p.file, "mtp/dense.index", "mtp/dense", p.mtp_tensors, err)) return false;
     }
+    p.vision = p.file.range("vision/mmproj");
     return true;
 }
 

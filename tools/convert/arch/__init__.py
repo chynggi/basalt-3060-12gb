@@ -34,6 +34,7 @@ class Arch:
     # only the vision projector section (vision/mmproj), written when --mmproj is given
     mmproj_only = False
     projector_type = ""
+    projector_aliases: tuple[str, ...] = ()
     # needs the model's Hugging Face directory (--hf-dir) for its license text and config.json
     needs_hf_dir = False
     # takes a DSpark drafter GGUF (--dspark) as the dspark/gguf section
@@ -72,6 +73,9 @@ class Arch:
 
     def check(self, kv: dict, own: dict) -> None:
         """Raise ConvertError when the source does not fit this architecture."""
+
+    def check_tensors(self, tensors: dict) -> None:
+        """Raise ConvertError when any source tensor's type or layout does not fit this architecture."""
 
 
 REGISTRY: dict[str, Arch] = {}

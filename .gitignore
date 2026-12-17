@@ -30,3 +30,14 @@ eval_results/
 .env.*
 .DS_Store
 /data/q4lp/
+
+/.ccache/
+/data/profiles/qwen4exp-dq6k.prof
+.DS_Store
+.env
+.env.*
+cache/
+eval_results/
+
+.env-*
+!.env-*.example
