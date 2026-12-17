@@ -426,6 +426,7 @@ class TestPackageRelease(unittest.TestCase):
     def test_archive_holds_configs_scripts_and_data(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = self.tree(Path(tmp))
+            (root / "configs/one.totals.json").write_text("{}", encoding="utf-8")
             got = self.run_pack(root, "v0.6.2-sm86-win64-r2")   # a fork tag: the suffix carries dashes
             self.assertEqual(got.returncode, 0, got.stderr)
             archive = root / "dist" / "basalt-v0.6.2-sm86-win64-r2-windows-x64.zip"
@@ -433,6 +434,7 @@ class TestPackageRelease(unittest.TestCase):
             with zipfile.ZipFile(archive) as z:
                 names = z.namelist()
             top = "basalt-v0.6.2-sm86-win64-r2-windows-x64/"
+            self.assertNotIn(top + "configs/one.totals.json", names)
             for rel in ("bin/basalt.exe", "tools/model_file.py", "data/profiles/p.prof", "data/bench/conv.ids",
                         "configs/one.json", "scripts/bench.ps1", "docs/page.md"):
                 self.assertIn(top + rel, names)
