@@ -1,6 +1,7 @@
 #include "common.hpp"
 #include "record.hpp"
 #include "expert_plan.hpp"
+#include "basalt/core/cuda_cc.hpp"
 #include "basalt/core/load_progress.hpp"
 #include "basalt/models/qwen4exp/decode/verify.hpp"
 #include "basalt/models/qwen4exp/decode/native_head.hpp"
@@ -189,7 +190,11 @@ bool Verifier::WindowRecorder::pre(int64_t l) {
             ma.out = mid_chain_out_exact(ma.type_o, ma.wo, (int) ZV, (int) N);
             ma.in_place = n == 1 && v_.gdn_in_place_;
             ma.rec_flags = v_.mid_rec_flags_;
-            mid_ok = mid_chain_supported(ma);
+            // On the 28-SM RTX 3060 the A3B Q8_0 chain's runtime-width kernel loses to
+            // the separate pair, recurrence and output at T=5..8 (mid_chain_parity --a3b-bench-q8).
+            const bool prefer_separate = basalt::core::kCudaCC == 86 && v_.fin_blocks_ == 28 &&
+                                         N == 2048 && n > 4 && ma.type_q == 8 && ma.type_z == 8 && ma.type_o == 8;
+            mid_ok = !prefer_separate && mid_chain_supported(ma);
         }
     }
     if (!v_.batch_rec_ && n == 1 && !is_qsa_layer(g, l)) {   // the commit passes the layers the window wrote in place

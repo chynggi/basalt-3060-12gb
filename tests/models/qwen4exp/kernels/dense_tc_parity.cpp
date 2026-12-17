@@ -88,6 +88,8 @@ const Case CASES[] = {
     {"tail IQ3_S", 21, 1536, 999, 110, {0, -1}},
     {"wide IQ3_S", 21, 7168, 512, 110, {0, -1}},
     {"ring IQ3_S", 21, 7680, 999, 110, {0, -1}},
+    {"z Q8_0 a3b", 8, 2048, 4096, 34, {0, -1}},
+    {"kv Q8_0 a3b", 8, 2048, 512, 34, {0, -1}},
 };
 
 uint16_t sane_half(std::mt19937& rng) {
@@ -414,7 +416,7 @@ bool pair_parity(const Case& a, const Case& b, cudaStream_t s) {
     return ok;
 }
 
-// µs per call: NL calls on NL distinct weight copies (> L2), captured once as a graph, best of `reps` replays
+// 夷뎤 per call: NL calls on NL distinct weight copies (> L2), captured once as a graph, best of `reps` replays
 template<typename F>
 double time_graph(F&& call, int NL, cudaStream_t s, int reps = 7) {
     cudaGraph_t g;
@@ -490,8 +492,7 @@ void bench(cudaStream_t s, const char* pick, bool warm) {
         cudaMemcpy(dx, x.data(), x.size() * 4, cudaMemcpyHostToDevice);
         cudaDeviceSynchronize();
         basalt::kernels::native_quantize_q8_1(dx, xq, c->n_in, TB, s);
-        std::printf("%-12s %5d x %5d  %.1f MB  floor %.2f us at 1.79 TB/s\n", c->name, c->n_in, c->n_out, wb / 1e6,
-                    wb / 1.79e6);
+        std::printf("%-12s %5d x %5d  %.1f MB\n", c->name, c->n_in, c->n_out, wb / 1e6);
         std::printf("   T   native us   GB/s   dtc us   GB/s   speedup   dtc as 8-column launches us\n");
         const std::size_t qcol = basalt::kernels::native_q8_1_bytes(c->n_in, 1);
         for (const int T : {1, 2, 4, 8, 16, 32, 64, 128, TB}) {
@@ -512,9 +513,9 @@ void bench(cudaStream_t s, const char* pick, bool warm) {
     }
 }
 
-// --bench-pair: dense_tc_pair of qkv + z against dense_tc qkv then native z, L2-cold (--bench-warm: L2-warm)
+// --bench-pair: dense_tc_pair of qkv + z against two native projections, L2-cold (--bench-warm: L2-warm)
 void bench_pair(cudaStream_t s, bool warm) {
-    const int pairs[][2] = {{0, 6}, {1, 5}, {3, 5}, {0, 4}, {1, 6}, {3, 6}, {25, 26}};
+    const int pairs[][2] = {{0, 6}, {1, 5}, {3, 5}, {0, 4}, {1, 6}, {3, 6}, {25, 26}, {33, 48}};
     std::printf("\npair bench: us per call (median of 7 graph replays)\n");
     for (const auto& pr : pairs) {
         const Case &a = CASES[pr[0]], &b = CASES[pr[1]];
@@ -543,12 +544,12 @@ void bench_pair(cudaStream_t s, bool warm) {
         cudaMemcpy(dx, x.data(), x.size() * 4, cudaMemcpyHostToDevice);
         cudaDeviceSynchronize();
         basalt::kernels::native_quantize_q8_1(dx, xq, a.n_in, 8, s);
-        std::printf("%-10s + %-10s %.1f MB  floor %.2f us at 1.79 TB/s\n   T   serial us   pair us   GB/s\n", a.name,
-                    b.name, (wba + wbb) / 1e6, (wba + wbb) / 1.79e6);
-        for (int T = 1; T <= 4; ++T) {
+        std::printf("%-10s + %-10s %.1f MB\n   T   serial us   pair us   GB/s\n", a.name,
+                    b.name, (wba + wbb) / 1e6);
+        for (int T = 1; T <= 8; ++T) {
             const double ts = time_graph([&](int l0) {
                 const int l = warm ? 0 : l0;
-                basalt::kernels::dense_tc(a.type, dw + wb * l, xq, y0, a.n_in, a.n_out, T, s);
+                basalt::kernels::native_mmvq(a.type, dw + wb * l, xq, y0, a.n_in, a.n_out, T, s);
                 basalt::kernels::native_mmvq(b.type, dw + wb * l + off1, xq, y1, b.n_in, b.n_out, T, s);
             }, NL, s);
             const double tp = time_graph([&](int l0) {
@@ -673,8 +674,8 @@ int main(int argc, char** argv) {
     int dev = 0, major = 0;
     cudaGetDevice(&dev);
     cudaDeviceGetAttribute(&major, cudaDevAttrComputeCapabilityMajor, dev);
-    if (major < 9) {
-        std::printf("dense_tc needs thread-block clusters; skipped\n");
+    if (major < 8) {
+        std::printf("dense_tc unavailable on this device; skipped\n");
         return 77;
     }
     cudaStream_t s;
@@ -702,7 +703,7 @@ int main(int argc, char** argv) {
             for (const Case& c : CASES)
                 if (match_cases(c.name, parity_pick)) ok = parity(c, s) && ok;
         const int pairs[][2] = {{0, 6}, {1, 5}, {2, 4}, {3, 6}, {0, 5}, {16, 17}, {3, 17}, {20, 21}, {16, 21}, {1, 17},
-                                {20, 17}, {25, 26}, {25, 4}, {0, 26}, {36, 37}};
+                                {20, 17}, {25, 26}, {25, 4}, {0, 26}, {36, 37}, {33, 48}};
         for (const auto& pr : pairs)
             if (match_cases(CASES[pr[0]].name, parity_pick) || match_cases(CASES[pr[1]].name, parity_pick))
                 ok = pair_parity(CASES[pr[0]], CASES[pr[1]], s) && ok;

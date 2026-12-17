@@ -40,8 +40,14 @@ merge base, so later syncs are a plain `git merge giocom/main` after
   timeout (the original 64 MiB chunks time out on slow links). Pass `--revision main` to
   skip the other model's SHA256 table.
 
-No CUDA kernels, no planner, no model code were modified. The `sm_86` work is entirely
-`giocom`'s.
+- The Qwen4 prefill path requests unsplit cuBLASLt candidates and checks the workspace
+  at each probe width. Its per-device layout and algorithm-check cache comes from
+  [ea11eeeec](https://github.com/giocom/basalt-3060X2/commit/ea11eeeec63c186ebb1dd915b450d0579d6e5724).
+- The device-planned MoE tail accepts Q4_K gate/up with Q4_K down. This covers the
+  mixed Q4_K/Q6_K and Q4_K/Q4_K layers in A3B packs without changing the weights.
+- The Qwen4 projection, hyper-connection and middle-chain kernels adapt the cooperative
+  `cp.async` paths from [basalt-ada at 08869f32d](https://github.com/ilfarpro/basalt-ada/tree/08869f32dae84d3059af48bcbecdfcb2a37317a4/src/models/qwen4exp/kernels)
+  to SM86. The fused read still checks the device and shared memory at startup.
 
 ## License
 
