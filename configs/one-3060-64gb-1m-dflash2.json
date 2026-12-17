@@ -1,0 +1,27 @@
+{
+  "version": 2,
+  "models": [
+    {
+      "model": "M:/models/Qwen4-35B-A3B-Heretic-v3-KO-Gate-UD-Q4_K_M-MTP1207.basalt",
+      "alias": "qwen4-35b-a3b-heretic-ko-1m",
+      "gpu": "0",
+      "max-context": 1048576,
+      "kv": "int8",
+      "fit-max-tokens": true
+    }
+  ],
+  "engine": {
+    "kv-resident": 20480,
+    "drafter": "dflash2",
+    "spec": 8,
+    "ple-io": "direct",
+    "vram-reserve-mib": 512,
+    "ram-reserve-mib": 2048,
+    "expert-cache": "auto",
+    "prefill": "auto"
+  },
+  "server": {
+    "host": "127.0.0.1",
+    "port": 8080
+  }
+}
