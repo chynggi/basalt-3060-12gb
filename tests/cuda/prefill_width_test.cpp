@@ -3,9 +3,9 @@
 // The prompt path's non-MMQ dense products go through Gemm::f16 / Gemm::bf16, whose cuBLAS call takes the chunk's row
 // count T as part of the problem shape.  CONTRIBUTING ("What every change must include", item 1) says a token's output
 // must not depend on the batch or window width, so this test runs a chunk at the width the prompt path uses for a full
-// window (512 rows), then runs the same token rows again in narrower batches (37, 64, 300, 511 rows, row r placed at
-// (r + 7) % w as in the issue's measurement), and compares every FP32 value bit for bit.  It also runs the rows inside a
-// wider batch (700 rows, rows 0..511 unchanged) because a prompt chunk can be wider than one window.
+// window (512 rows), then runs the same token rows again in narrower batches (row r placed at
+// (r + 7) % w as in the issue's measurement), and compares every FP32 value bit for bit.  It also runs the rows inside several
+// wider batches (rows 0..511 unchanged) because a prompt chunk can be wider than one window.
 //
 // Geometries are the model's dense prompt products (gemm.hpp's callers): ssm_out / attn_output 2560 x 6144,
 // attn_k / attn_v 512 x 2560, attn_gate 6144 x 2560 and the shared expert's gate/up 640 x 2560, on random FP16 and
@@ -24,8 +24,8 @@
 namespace {
 
 constexpr int64_t WIDE = 512;    // the width the prompt path reads a full window with
-constexpr int64_t NARROW[] = {37, 64, 300, 511};
-constexpr int64_t WIDER = 700;   // a chunk wider than the window
+constexpr int64_t WIDTHS[] = {1, 7, 37, 64, 128, 300, 511, 700, 1024, 2048, 4096};
+constexpr int64_t WIDER = WIDTHS[sizeof(WIDTHS) / sizeof(WIDTHS[0]) - 1];
 
 // Deterministic values in [-1, 1), so every run of the test compares the same problem.
 uint32_t rng = 12345u;
@@ -125,8 +125,7 @@ void run_geometry(basalt::prefill::Gemm& gemm, bool bf16, const Geometry& g) {
     uint64_t hash = 1469598103934665603ull;   // the wide product's bits, to compare two builds of a kernel
     for (float v : wide_y) { uint32_t u; std::memcpy(&u, &v, sizeof u); hash = (hash ^ u) * 1099511628211ull; }
     std::printf("  %-10s T=%lld product hash %016llx\n", g.name, (long long) WIDE, (unsigned long long) hash);
-    for (int64_t rows : NARROW) check_width(gemm, bf16, g, rows, w, wide_x, wide_y, x, y);
-    check_width(gemm, bf16, g, WIDER, w, wide_x, wide_y, x, y);
+    for (int64_t rows : WIDTHS) check_width(gemm, bf16, g, rows, w, wide_x, wide_y, x, y);
 
     cudaFree(w);
     cudaFree(x);
@@ -145,6 +144,7 @@ int main(int argc, char** argv) {
     }
 
     const Geometry geometries[] = {
+        {8192, 2048, "a3b_qkv"}, {2048, 4096, "a3b_out"}, {2048, 2048, "a3b_proj"},
         {2560, 6144, "ssm_out"}, {2560, 2560, "attn_kv"}, {6144, 2560, "attn_gate"}, {640, 2560, "shared_ff"},
         {256, 8192, "hc_down"}, {32, 2048, "gdn_gate"},   // the thin kernel's (N <= 256)
     };
