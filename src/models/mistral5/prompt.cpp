@@ -103,7 +103,7 @@ uint64_t PromptPath::work_bytes(int rows) const {
     sum += std::max(mmq::q8_bytes(R, wide), prefill::mxfp8::act_bytes(R, wide));
     sum += (uint64_t) (P + 2) * 4 + bk::moe_sort_scratch((int) P, g.n_expert) + (uint64_t) (g.n_expert + 1) * 4 + 3 * (uint64_t) P * 4;
 #if defined(BASALT_CUDA_CC) && BASALT_CUDA_CC < 100
-    sum += mmq::q8_bytes(P, LT) + mmq::q8_bytes(P, F) + (uint64_t) P * F * 4 + (uint64_t) (g.n_expert + 1) * 4;
+    sum += (uint64_t) R * LT * 2 + (uint64_t) P * F * 2 + (uint64_t) (g.n_expert + 1) * 4;
     sum += 2 * (uint64_t) g.n_moe * g.n_expert * sizeof(void*);
     sum += (uint64_t) R * wide * 2 + (uint64_t) kMx8Bf16Elems * 2 + kBlasWorkspace + (uint64_t) g.n_moe * g.n_expert + 2 * (uint64_t) P * 4;
 #else
@@ -127,9 +127,9 @@ bool PromptPath::alloc_all(std::string& err) {
     bounds_ = (int32_t*) a((size_t) (g.n_expert + 1) * 4);
     tok_ = (int32_t*) a((size_t) P * 4), dst_ = (int32_t*) a((size_t) P * 4), exp_ = (int32_t*) a((size_t) P * 4);
 #if defined(BASALT_CUDA_CC) && BASALT_CUDA_CC < 100
-    xq_lat_ = a(mmq::q8_bytes(P, LT)), xq_h_ = a(mmq::q8_bytes(P, F));
+    lat_bf16_ = (uint16_t*) a((size_t) R * LT * 2);
+    h_bf16_ = (uint16_t*) a((size_t) P * F * 2);
     blk_ = (int32_t*) a((size_t) (g.n_expert + 1) * 4);
-    h_ = (float*) a((size_t) P * F * 4);
     up_ptrs_ = (const void**) a((size_t) g.n_moe * g.n_expert * sizeof(void*));
     dn_ptrs_ = (const void**) a((size_t) g.n_moe * g.n_expert * sizeof(void*));
     xb_ = (uint16_t*) a((size_t) R * wide * 2);
@@ -169,7 +169,8 @@ void PromptPath::free_peer() {
         peer_bufs_.clear();
     }
     peer_lat_ = peer_h_ = peer_out_ = nullptr;
-    peer_ids_ = peer_bounds_ = peer_sub_bounds_ = peer_tok_ = peer_dst_ = peer_exp_ = peer_iota_ = nullptr;
+    peer_lat_bf16_ = peer_h_bf16_ = nullptr;
+    peer_ids_ = peer_bounds_ = peer_sub_bounds_ = peer_blk_ = peer_tok_ = peer_dst_ = peer_exp_ = peer_iota_ = nullptr;
     peer_sort_scr_ = peer_xq_lat_ = peer_xq_h_ = nullptr;
     peer_up_ptrs_ = peer_dn_ptrs_ = nullptr;
 }
@@ -192,17 +193,17 @@ bool PromptPath::alloc_peer(int peer_dev, std::string& err) {
         size_t fb = 0, tb = 0;
         if (cudaMemGetInfo(&fb, &tb) != cudaSuccess) return false;
         // Leave >= 160 MiB safety margin on peer GPU
-        const uint64_t fixed = (uint64_t) R * LT * 4 + (uint64_t) P * 4 * 4 + bk::moe_sort_scratch((int) P, NE)
-                             + 2 * (uint64_t) (NE + 1) * 4 + 2 * (uint64_t) NL * NE * sizeof(void*) + (160ull << 20);
+        const uint64_t fixed = (uint64_t) R * LT * 2 + (uint64_t) P * 4 * 4 + bk::moe_sort_scratch((int) P, NE)
+                             + 3 * (uint64_t) (NE + 1) * 4 + 2 * (uint64_t) NL * NE * sizeof(void*) + (160ull << 20);
         if (fb <= fixed + (64ull << 20)) return false;
         const uint64_t avail = fb - fixed;
-        // Per peer pair: h (F*4) + xq_h (~4.6 KB) + xq_lat (~1.2 KB) + out (LT*4) + iota (4) ≈ 26 KB
-        const uint64_t per_pair = (uint64_t) F * 4 + (uint64_t) LT * 4 + 6656;
+        // Per peer pair (w4bf16): h_bf16 (F*2 = 8 KB) + out (LT*4 = 3 KB) = 11 KB
+        const uint64_t per_pair = (uint64_t) F * 2 + (uint64_t) LT * 4 + 256;
         int64_t cap = std::min<int64_t>(P, (int64_t) (avail / per_pair));
         cap = (cap / 256) * 256;
         if (cap < R) return false;
-        // Cap at 45% of P (or at least 16384 when available) to keep VRAM tidy
-        cap = std::min<int64_t>(cap, std::max<int64_t>(std::min<int64_t>(P, 16384), (P * 45) / 100));
+        // Cap at 50% of P (or at least 20480 when available) to keep VRAM tidy
+        cap = std::min<int64_t>(cap, std::max<int64_t>(std::min<int64_t>(P, 20480), (P * 50) / 100));
         if (peer_dev_ != peer_dev) {
             if (peer_stream_) { cudaStreamDestroy(peer_stream_); peer_stream_ = nullptr; }
             if (ev_peer_cnt_) { cudaEventDestroy(ev_peer_cnt_); ev_peer_cnt_ = nullptr; }
@@ -214,35 +215,27 @@ bool PromptPath::alloc_peer(int peer_dev, std::string& err) {
         if (!peer_stream_ && cudaStreamCreateWithFlags(&peer_stream_, cudaStreamNonBlocking) != cudaSuccess) return false;
         if (!ev_peer_cnt_ && cudaEventCreateWithFlags(&ev_peer_cnt_, cudaEventDisableTiming) != cudaSuccess) return false;
         if (!ev_peer_done_ && cudaEventCreateWithFlags(&ev_peer_done_, cudaEventDisableTiming) != cudaSuccess) return false;
-        if (!peer_mmq_) peer_mmq_ = std::make_unique<mmq::Context>();
-        if (peer_loaded_.insert({kTypeMxfp4, F}).second) mmq::load(kTypeMxfp4, F);
-        if (peer_loaded_.insert({kTypeMxfp4, LT}).second) mmq::load(kTypeMxfp4, LT);
 
         bool ok = true;
         const auto pa = [&](size_t b) { return core::device_take(peer_bufs_, b, ok); };
-        peer_lat_ = (float*) pa((size_t) R * LT * 4);
+        peer_lat_bf16_ = (uint16_t*) pa((size_t) R * LT * 2);
         peer_ids_ = (int32_t*) pa((size_t) P * 4);
         peer_sort_scr_ = pa(bk::moe_sort_scratch((int) P, NE));
         peer_bounds_ = (int32_t*) pa((size_t) (NE + 1) * 4);
         peer_sub_bounds_ = (int32_t*) pa((size_t) (NE + 1) * 4);
+        peer_blk_ = (int32_t*) pa((size_t) (NE + 1) * 4);
         peer_tok_ = (int32_t*) pa((size_t) P * 4);
         peer_dst_ = (int32_t*) pa((size_t) P * 4);
         peer_exp_ = (int32_t*) pa((size_t) P * 4);
-        peer_iota_ = (int32_t*) pa((size_t) cap * 4);
         peer_up_ptrs_ = (const void**) pa((size_t) NL * NE * sizeof(void*));
         peer_dn_ptrs_ = (const void**) pa((size_t) NL * NE * sizeof(void*));
-        peer_xq_lat_ = pa(mmq::q8_bytes(cap, LT));
-        peer_h_ = (float*) pa((size_t) cap * F * 4);
-        peer_xq_h_ = pa(mmq::q8_bytes(cap, F));
+        peer_h_bf16_ = (uint16_t*) pa((size_t) cap * F * 2);
         peer_out_ = (float*) pa((size_t) cap * LT * 4);
         if (!ok) {
             cudaGetLastError();
             free_peer();
             return false;
         }
-        std::vector<int32_t> iota((size_t) cap);
-        std::iota(iota.begin(), iota.end(), 0);
-        cudaMemcpy(peer_iota_, iota.data(), iota.size() * 4, cudaMemcpyHostToDevice);
         peer_cap_ = cap;
     }
     peer_on_ = true;
@@ -585,13 +578,11 @@ void PromptPath::experts(int l, const float* lat, const int32_t* ids, int rows, 
     const int NE = g.n_expert, k = g.n_used, LT = g.n_latent, F = g.n_ff_exp, P = rows * k;
     const int sb = stage_bufs_ == 1 ? 0 : (l & 1);
 #if defined(BASALT_CUDA_CC) && BASALT_CUDA_CC < 100
-    if (loaded_.insert({kTypeMxfp4, F}).second) mmq::load(kTypeMxfp4, F);
-    if (loaded_.insert({kTypeMxfp4, LT}).second) mmq::load(kTypeMxfp4, LT);
-    const int64_t opt = std::max<int64_t>(8, (P + NE - 1) / NE);
+    bk::f32_to_bf16_bulk(lat, lat_bf16_, (int64_t) rows * LT, st);
     const int32_t* main_ids = ids;
     if (peer_on_) {
         split_peer_ids(ids, is_peer_dev_ + (size_t) l * NE, P, ids_main_, ids_peer_tmp_, tok_, st);
-        cudaMemcpyPeerAsync(peer_lat_, peer_dev_, lat, main_dev_, (size_t) rows * LT * 4, st);
+        cudaMemcpyPeerAsync(peer_lat_bf16_, peer_dev_, lat_bf16_, main_dev_, (size_t) rows * LT * 2, st);
         cudaMemcpyPeerAsync(peer_ids_, peer_dev_, ids_peer_tmp_, main_dev_, (size_t) P * 4, st);
         cudaEventRecord(ev_peer_in_, st);
         {
@@ -604,40 +595,38 @@ void PromptPath::experts(int l, const float* lat, const int32_t* ids, int rows, 
         main_ids = ids_main_;
     }
     bk::moe_sort(main_ids, rows, k, NE, sort_scr_, bounds_, tok_, dst_, exp_, st);
-    mmq::quantize(lat, tok_, xq_lat_, kTypeMxfp4, LT, LT, P, st);
+    w4bf16_plan_blocks(bounds_, NE, blk_, st);
     if (staging_) cudaStreamWaitEvent(st, copied_[sb], 0);
-    mmq::Product up;
-    up.w_ptrs = up_ptrs_ + (size_t) l * NE;
-    up.type = kTypeMxfp4;
-    up.w_rows = F;
-    up.w_cols = LT;
-    up.n = NE;
-    up.xq = xq_lat_;
-    up.bounds = bounds_;
-    up.ids = iota_;
-    up.total_rows = P;
-    up.max_rows = rows;
-    up.opt_rows = opt;
-    up.dst = h_;
-    up.ld_dst = F;
-    mmq_->run(up, st);
-    relu2(h_, h_, (int64_t) P * F, g.clamp, st);
-    mmq::quantize(h_, nullptr, xq_h_, kTypeMxfp4, F, F, P, st);
-    mmq::Product dn;
-    dn.w_ptrs = dn_ptrs_ + (size_t) l * NE;
-    dn.type = kTypeMxfp4;
-    dn.w_rows = LT;
-    dn.w_cols = F;
-    dn.n = NE;
-    dn.xq = xq_h_;
-    dn.bounds = bounds_;
-    dn.ids = dst_;
-    dn.total_rows = P;
-    dn.max_rows = rows;
-    dn.opt_rows = opt;
-    dn.dst = out;
-    dn.ld_dst = LT;
-    mmq_->run(dn, st);
+    {
+        W4Bf16Args up;
+        up.w_ptrs = up_ptrs_ + (size_t) l * NE;
+        up.n = NE;
+        up.w_rows = F;
+        up.w_cols = LT;
+        up.x_bf16 = lat_bf16_;
+        up.bounds = bounds_;
+        up.blk_off = blk_;
+        up.blocks = w4bf16_max_blocks(P, NE);
+        up.ids = tok_;
+        up.dst_bf16 = h_bf16_;
+        up.ld_dst = F;
+        up.clamp = g.clamp;
+        w4bf16_gemm(up, st);
+
+        W4Bf16Args dn;
+        dn.w_ptrs = dn_ptrs_ + (size_t) l * NE;
+        dn.n = NE;
+        dn.w_rows = LT;
+        dn.w_cols = F;
+        dn.x_bf16 = h_bf16_;
+        dn.bounds = bounds_;
+        dn.blk_off = blk_;
+        dn.blocks = up.blocks;
+        dn.dst_ids = dst_;
+        dn.dst_f32 = out;
+        dn.ld_dst = LT;
+        w4bf16_gemm(dn, st);
+    }
     if (staging_) {   // the buffer is free for the next layer that maps to it
         cudaEventRecord(done_[sb], st);
         if (l + stage_bufs_ < g.n_moe) issue(l + stage_bufs_);
@@ -649,32 +638,35 @@ void PromptPath::experts(int l, const float* lat, const int32_t* ids, int rows, 
             auto run_peer_slice = [&](int e0, int e_cnt, int64_t r_off, int64_t sub_n, const int32_t* sub_bounds) {
                 {
                     const core::OnDevice od(peer_dev_);
-                    mmq::quantize(peer_lat_, peer_tok_ + r_off, peer_xq_lat_, kTypeMxfp4, LT, LT, sub_n, peer_stream_);
-                    mmq::Product pup;
+                    w4bf16_plan_blocks(sub_bounds, e_cnt, peer_blk_, peer_stream_);
+                    const int pblks = w4bf16_max_blocks(sub_n, e_cnt);
+                    W4Bf16Args pup;
                     pup.w_ptrs = peer_up_ptrs_ + (size_t) l * NE + e0;
-                    pup.type = kTypeMxfp4;
+                    pup.n = e_cnt;
                     pup.w_rows = F;
                     pup.w_cols = LT;
-                    pup.n = e_cnt;
-                    pup.xq = peer_xq_lat_;
+                    pup.x_bf16 = peer_lat_bf16_;
                     pup.bounds = sub_bounds;
-                    pup.ids = peer_iota_;
-                    pup.total_rows = sub_n;
-                    pup.max_rows = std::min<int64_t>(rows, sub_n);
-                    pup.opt_rows = opt;
-                    pup.dst = peer_h_;
+                    pup.blk_off = peer_blk_;
+                    pup.blocks = pblks;
+                    pup.ids = peer_tok_ + r_off;
+                    pup.dst_bf16 = peer_h_bf16_;
                     pup.ld_dst = F;
-                    peer_mmq_->run(pup, peer_stream_);
-                    relu2(peer_h_, peer_h_, sub_n * F, g.clamp, peer_stream_);
-                    mmq::quantize(peer_h_, nullptr, peer_xq_h_, kTypeMxfp4, F, F, sub_n, peer_stream_);
-                    mmq::Product pdn = pup;
+                    pup.clamp = g.clamp;
+                    w4bf16_gemm(pup, peer_stream_);
+
+                    W4Bf16Args pdn;
                     pdn.w_ptrs = peer_dn_ptrs_ + (size_t) l * NE + e0;
+                    pdn.n = e_cnt;
                     pdn.w_rows = LT;
                     pdn.w_cols = F;
-                    pdn.xq = peer_xq_h_;
-                    pdn.dst = peer_out_;
+                    pdn.x_bf16 = peer_h_bf16_;
+                    pdn.bounds = sub_bounds;
+                    pdn.blk_off = peer_blk_;
+                    pdn.blocks = pblks;
+                    pdn.dst_f32 = peer_out_;
                     pdn.ld_dst = LT;
-                    peer_mmq_->run(pdn, peer_stream_);
+                    w4bf16_gemm(pdn, peer_stream_);
                     cudaEventRecord(ev_peer_done_, peer_stream_);
                 }
                 cudaStreamWaitEvent(st, ev_peer_done_, 0);

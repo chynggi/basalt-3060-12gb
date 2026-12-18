@@ -49,6 +49,29 @@ void write_streams(float* streams, const float* update, const float* write, cons
 void split_peer_ids(const int32_t* ids, const uint8_t* is_peer, int n, int32_t* main_ids, int32_t* peer_ids,
                     int32_t* main_tok_zero, void* stream);
 void scatter_rows_f32(const float* src, const int32_t* dst_ids, int n, int width, float* dst, void* stream);
+
+// Grouped MXFP4 (weights) x BF16 (activations) Tensor Core GEMM for sm_86/sm_89 prefill.
+// Up pass: dst_bf16 != nullptr (fused capped relu2 -> BF16), ids = tok_ gather.
+// Down pass: dst_f32 != nullptr (FP32 output), dst_ids = dst_ scatter.
+struct W4Bf16Args {
+    const void* const* w_ptrs = nullptr;
+    int n = 0;
+    int w_rows = 0;
+    int w_cols = 0;
+    const uint16_t* x_bf16 = nullptr;
+    const int32_t* bounds = nullptr;
+    const int32_t* blk_off = nullptr;
+    int blocks = 0;
+    const int32_t* ids = nullptr;
+    const int32_t* dst_ids = nullptr;
+    uint16_t* dst_bf16 = nullptr;
+    float* dst_f32 = nullptr;
+    int64_t ld_dst = 0;
+    float clamp = 0.0f;
+};
+int w4bf16_max_blocks(int64_t total_rows, int n);
+void w4bf16_plan_blocks(const int32_t* bounds, int n, int32_t* blk_off, void* stream);
+void w4bf16_gemm(const W4Bf16Args& a, void* stream);
 void mxfp8_to_bf16(const uint8_t* src, uint16_t* dst, int64_t rows, int64_t K, void* stream);
 void relu2(const float* x, float* y, int64_t n, float cap, void* stream);
 /// relu2 of x [rows][n_in] (n_in a multiple of 32) as q8_1 blocks into xq, the bits native_quantize_q8_1 gives relu2's

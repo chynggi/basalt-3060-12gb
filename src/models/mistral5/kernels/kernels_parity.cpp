@@ -878,6 +878,209 @@ void test_vision() {
         cudaFree(x);
 }
 
+
+void test_sdsa_direct(KvFmt fmt) {
+    const int heads = 16, D = kSdsaHeadDim, NK = 1200, top_k = 1024, R = 64;
+    const float scale = 1.0f / std::sqrt((float) D);
+    auto kh = rnd((size_t) NK * D, -1, 1, 71), vh = rnd((size_t) NK * D, -1, 1, 72);
+    std::vector<float> kv_in((size_t) NK * 2 * D);
+    for (int i = 0; i < NK; ++i) {
+        std::copy(kh.begin() + (size_t) i * D, kh.begin() + (size_t) (i + 1) * D, kv_in.begin() + (size_t) i * 2 * D);
+        std::copy(vh.begin() + (size_t) i * D, vh.begin() + (size_t) (i + 1) * D, kv_in.begin() + (size_t) i * 2 * D + D);
+    }
+    std::vector<int32_t> kp(NK);
+    std::iota(kp.begin(), kp.end(), 0);
+    SdsaCache c;
+    c.fmt = fmt;
+    c.kv = zeros<uint8_t>((size_t) NK * kv_row_bytes(fmt));
+    float* d_kvin = dev(kv_in);
+    int32_t* d_kp = dev(kp);
+    kv_store(d_kvin, d_kvin + D, 2 * D, d_kp, NK, c, nullptr);
+
+    auto qh = rnd((size_t) R * heads * D, -1, 1, 73);
+    std::vector<int32_t> pos(R), sel((size_t) R * top_k);
+    for (int r = 0; r < R; ++r) {
+        pos[r] = NK - R + r;
+        for (int j = 0; j < top_k; ++j) sel[(size_t) r * top_k + j] = (j * 7 + r * 3) % (pos[r] + 1);
+    }
+    float *d_q = dev(qh), *d_out_dir = zeros<float>((size_t) R * heads * D), *d_out_chk = zeros<float>((size_t) R * heads * D);
+    int32_t *d_pos = dev(pos), *d_sel = dev(sel);
+    void* d_scr = zeros<uint8_t>(attn_scratch_bytes(32, heads, top_k, NK));
+
+    // Direct 1-pass (rows == 64 >= 64)
+    sdsa_attend(d_q, (int64_t) heads * D, d_pos, d_sel, R, heads, top_k, scale, c, NK, d_scr, d_out_dir, nullptr);
+    // Chunked 2-pass reference (two calls of 32 rows < 64)
+    for (int r0 = 0; r0 < R; r0 += 32)
+        sdsa_attend(d_q + (size_t) r0 * heads * D, (int64_t) heads * D, d_pos + r0, d_sel + (size_t) r0 * top_k,
+                    32, heads, top_k, scale, c, NK, d_scr, d_out_chk + (size_t) r0 * heads * D, nullptr);
+
+    auto o_dir = host(d_out_dir, (size_t) R * heads * D);
+    auto o_chk = host(d_out_chk, (size_t) R * heads * D);
+    double err = 0;
+    for (size_t i = 0; i < o_dir.size(); ++i)
+        err = std::max(err, std::fabs((double) o_dir[i] - (double) o_chk[i]));
+    const char* tag = fmt == KvFmt::Nvfp4 ? "nvfp4" : fmt == KvFmt::Fp8 ? "fp8" : "int8";
+    expect(err < 1e-3, (std::string("sdsa_attend_direct/") + tag + " max=" + std::to_string(err)).c_str());
+    for (void* p : {(void*) c.kv, (void*) d_kvin, (void*) d_kp, (void*) d_q, (void*) d_out_dir, (void*) d_out_chk,
+                    (void*) d_pos, (void*) d_sel, d_scr})
+        cudaFree(p);
+}
+
+void test_w4bf16() {
+    static constexpr double kE2m1[16] = {
+        0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0,
+        -0.0, -0.5, -1.0, -1.5, -2.0, -3.0, -4.0, -6.0
+    };
+    auto decode_mxfp4_row = [](const uint8_t* row, int cols, std::vector<double>& out) {
+        out.resize(cols);
+        for (int b = 0; b < cols / 32; ++b) {
+            const uint8_t* bp = row + b * 17;
+            const double sc = bp[0] == 0 ? 0.0 : (double) std::ldexp(1.0, (int) bp[0] - 127);
+            for (int j = 0; j < 16; ++j) {
+                out[b * 32 + j] = kE2m1[bp[1 + j] & 15] * sc;
+                out[b * 32 + 16 + j] = kE2m1[bp[1 + j] >> 4] * sc;
+            }
+        }
+    };
+    auto f32_to_bf16 = [](float x) -> uint16_t {
+        uint32_t u = 0;
+        std::memcpy(&u, &x, 4);
+        u += 0x7FFFu + ((u >> 16) & 1u);
+        return (uint16_t) (u >> 16);
+    };
+
+    // Test varied group sizes including empty expert, 1, 7, 63, 64, 65, 130 (covering single & multi-CTA, partial tails)
+    const int NE = 8, LT = 128, F = 256, NTOK = 96;
+    const int counts[NE] = {0, 1, 7, 63, 64, 65, 0, 130};
+    std::vector<int32_t> bounds(NE + 1, 0);
+    for (int e = 0; e < NE; ++e) bounds[e + 1] = bounds[e] + counts[e];
+    const int P = bounds[NE];
+
+    std::mt19937 rng(91);
+    std::vector<uint16_t> x_bf16((size_t) NTOK * LT);
+    auto xf = rnd((size_t) NTOK * LT, -1.5f, 1.5f, 92);
+    for (size_t i = 0; i < xf.size(); ++i) x_bf16[i] = f32_to_bf16(xf[i]);
+
+    std::vector<int32_t> ids(P), dst_ids(P);
+    for (int i = 0; i < P; ++i) ids[i] = (int32_t) (rng() % NTOK);
+    std::iota(dst_ids.begin(), dst_ids.end(), 0);
+    std::shuffle(dst_ids.begin(), dst_ids.end(), rng);
+
+    const size_t up_bytes = (size_t) F * (LT / 32) * 17;
+    const size_t dn_bytes = (size_t) LT * (F / 32) * 17;
+    std::vector<std::vector<uint8_t>> up_h(NE), dn_h(NE);
+    std::vector<void*> d_up_blobs(NE, nullptr), d_dn_blobs(NE, nullptr);
+    for (int e = 0; e < NE; ++e) {
+        up_h[e].resize(up_bytes);
+        dn_h[e].resize(dn_bytes);
+        for (int r = 0; r < F; ++r) {
+            for (int b = 0; b < LT / 32; ++b) {
+                uint8_t* bp = up_h[e].data() + ((size_t) r * (LT / 32) + b) * 17;
+                bp[0] = (uint8_t) (121 + (rng() % 6));
+                for (int j = 0; j < 16; ++j) bp[1 + j] = (uint8_t) (rng() & 0xFF);
+            }
+        }
+        for (int r = 0; r < LT; ++r) {
+            for (int b = 0; b < F / 32; ++b) {
+                uint8_t* bp = dn_h[e].data() + ((size_t) r * (F / 32) + b) * 17;
+                bp[0] = (uint8_t) (118 + (rng() % 5));
+                for (int j = 0; j < 16; ++j) bp[1 + j] = (uint8_t) (rng() & 0xFF);
+            }
+        }
+        d_up_blobs[e] = dev(up_h[e]);
+        d_dn_blobs[e] = dev(dn_h[e]);
+    }
+    const void** d_up_ptrs = (const void**) dev(d_up_blobs);
+    const void** d_dn_ptrs = (const void**) dev(d_dn_blobs);
+    uint16_t* d_x = dev(x_bf16);
+    int32_t *d_bounds = dev(bounds), *d_blk = zeros<int32_t>(NE + 1), *d_ids = dev(ids), *d_dst = dev(dst_ids);
+    uint16_t* d_h = zeros<uint16_t>((size_t) P * F);
+    float* d_out = zeros<float>((size_t) P * LT);
+
+    const float cap = 16.0f;
+    w4bf16_plan_blocks(d_bounds, NE, d_blk, nullptr);
+    const int nblks = w4bf16_max_blocks(P, NE);
+
+    W4Bf16Args up;
+    up.w_ptrs = d_up_ptrs; up.n = NE; up.w_rows = F; up.w_cols = LT;
+    up.x_bf16 = d_x; up.bounds = d_bounds; up.blk_off = d_blk; up.blocks = nblks;
+    up.ids = d_ids; up.dst_bf16 = d_h; up.ld_dst = F; up.clamp = cap;
+    w4bf16_gemm(up, nullptr);
+
+    W4Bf16Args dn;
+    dn.w_ptrs = d_dn_ptrs; dn.n = NE; dn.w_rows = LT; dn.w_cols = F;
+    dn.x_bf16 = d_h; dn.bounds = d_bounds; dn.blk_off = d_blk; dn.blocks = nblks;
+    dn.dst_ids = d_dst; dn.dst_f32 = d_out; dn.ld_dst = LT;
+    w4bf16_gemm(dn, nullptr);
+
+    auto got_h = host(d_h, (size_t) P * F);
+    auto got_out = host(d_out, (size_t) P * LT);
+
+    double up_err = 0, dn_err = 0;
+    std::vector<double> wrow;
+    for (int e = 0; e < NE; ++e) {
+        for (int p = bounds[e]; p < bounds[e + 1]; ++p) {
+            const int tok = ids[p];
+            std::vector<double> href(F);
+            for (int r = 0; r < F; ++r) {
+                decode_mxfp4_row(up_h[e].data() + (size_t) r * (LT / 32) * 17, LT, wrow);
+                double acc = 0;
+                for (int k = 0; k < LT; ++k) acc += wrow[k] * bf16(x_bf16[(size_t) tok * LT + k]);
+                const double v = std::max(cap * std::tanh(acc / cap), 0.0);
+                const double ref_h = (double) bf16(f32_to_bf16((float) (v * v)));
+                href[r] = bf16(got_h[(size_t) p * F + r]);
+                up_err = std::max(up_err, std::fabs(href[r] - ref_h) / (std::fabs(ref_h) + 1e-2));
+            }
+            const int orow = dst_ids[p];
+            for (int r = 0; r < LT; ++r) {
+                decode_mxfp4_row(dn_h[e].data() + (size_t) r * (F / 32) * 17, F, wrow);
+                double acc = 0;
+                for (int k = 0; k < F; ++k) acc += wrow[k] * href[k];
+                dn_err = std::max(dn_err, std::fabs((double) got_out[(size_t) orow * LT + r] - acc) / (std::fabs(acc) + 1e-2));
+            }
+        }
+    }
+    expect(up_err < 1e-2, ("w4bf16_up_relu2 rel=" + std::to_string(up_err)).c_str());
+    expect(dn_err < 5e-3, ("w4bf16_down_scatter rel=" + std::to_string(dn_err)).c_str());
+
+    for (void* q : d_up_blobs) cudaFree(q);
+    for (void* q : d_dn_blobs) cudaFree(q);
+    for (void* q : {(void*) d_up_ptrs, (void*) d_dn_ptrs, (void*) d_x, (void*) d_bounds, (void*) d_blk,
+                    (void*) d_ids, (void*) d_dst, (void*) d_h, (void*) d_out})
+        cudaFree(q);
+
+    // Microbench: Mistral 5 real expert geometry (4096x10 / 512 experts, LT=768, F=4096)
+    {
+        const int BM_NE = 512, BM_R = 8192, BM_K = 10, BM_P = BM_R * BM_K, BM_LT = 768, BM_F = 4096;
+        std::vector<int32_t> bb(BM_NE + 1, 0), bi(BM_P), bd(BM_P);
+        for (int e = 0; e < BM_NE; ++e) bb[e + 1] = bb[e] + (BM_P / BM_NE);
+        for (int i = 0; i < BM_P; ++i) { bi[i] = i % BM_R; bd[i] = i; }
+        uint8_t* bu = zeros<uint8_t>((size_t) BM_F * (BM_LT / 32) * 17);
+        uint8_t* bn = zeros<uint8_t>((size_t) BM_LT * (BM_F / 32) * 17);
+        std::vector<void*> pu(BM_NE, bu), pn(BM_NE, bn);
+        const void **dpu = (const void**) dev(pu), **dpn = (const void**) dev(pn);
+        uint16_t *bx = zeros<uint16_t>((size_t) BM_R * BM_LT), *bh = zeros<uint16_t>((size_t) BM_P * BM_F);
+        float* bo = zeros<float>((size_t) BM_P * BM_LT);
+        int32_t *dbb = dev(bb), *dblk = zeros<int32_t>(BM_NE + 1), *dbi = dev(bi), *dbd = dev(bd);
+        w4bf16_plan_blocks(dbb, BM_NE, dblk, nullptr);
+        const int blks = w4bf16_max_blocks(BM_P, BM_NE);
+        W4Bf16Args bup; bup.w_ptrs = dpu; bup.n = BM_NE; bup.w_rows = BM_F; bup.w_cols = BM_LT;
+        bup.x_bf16 = bx; bup.bounds = dbb; bup.blk_off = dblk; bup.blocks = blks;
+        bup.ids = dbi; bup.dst_bf16 = bh; bup.ld_dst = BM_F; bup.clamp = 16.0f;
+        W4Bf16Args bdn; bdn.w_ptrs = dpn; bdn.n = BM_NE; bdn.w_rows = BM_LT; bdn.w_cols = BM_F;
+        bdn.x_bf16 = bh; bdn.bounds = dbb; bdn.blk_off = dblk; bdn.blocks = blks;
+        bdn.dst_ids = dbd; bdn.dst_f32 = bo; bdn.ld_dst = BM_LT;
+        const double flops = 2.0 * (double) BM_P * BM_F * BM_LT;
+        const double us_up = time_us([&] { w4bf16_gemm(bup, nullptr); }, 3);
+        const double us_dn = time_us([&] { w4bf16_gemm(bdn, nullptr); }, 3);
+        std::printf("bench w4bf16 (8K x 10 / 512): up %.1f ms (%.1f TOP/s)  dn %.1f ms (%.1f TOP/s)\n",
+                    us_up / 1e3, flops / us_up / 1e6, us_dn / 1e3, flops / us_dn / 1e6);
+        for (void* q : {(void*) bu, (void*) bn, (void*) dpu, (void*) dpn, (void*) bx, (void*) bh,
+                        (void*) bo, (void*) dbb, (void*) dblk, (void*) dbi, (void*) dbd})
+            cudaFree(q);
+    }
+}
+
 }  // namespace
 
 int main() {
@@ -892,6 +1095,10 @@ int main() {
         test_sdsa(KvFmt::Fp8);
         test_sdsa(KvFmt::Int8);
         test_sdsa(KvFmt::Nvfp4);
+        test_sdsa_direct(KvFmt::Fp8);
+        test_sdsa_direct(KvFmt::Int8);
+        test_sdsa_direct(KvFmt::Nvfp4);
+        test_w4bf16();
         test_topk_split();
         test_topk_lengths();
         test_vision();

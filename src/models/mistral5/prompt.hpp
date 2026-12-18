@@ -96,6 +96,7 @@ private:
     int32_t *bounds_ = nullptr, *tok_ = nullptr, *dst_ = nullptr, *exp_ = nullptr, *blk_ = nullptr;
     void *xq_lat_ = nullptr, *xq_h_ = nullptr;
     float* h_ = nullptr;                             // [rows_ * k][n_ff_exp]
+    uint16_t *lat_bf16_ = nullptr, *h_bf16_ = nullptr;   // sm_86 w4bf16 prefill buffers
     // the experts: [n_moe][n_expert] up and down matrix addresses; the staging of two layers' experts off the card
     const void** up_ptrs_ = nullptr;
     const void** dn_ptrs_ = nullptr;
@@ -122,7 +123,8 @@ private:
     int32_t *ids_main_ = nullptr, *ids_peer_tmp_ = nullptr;   // GPU 0 [P]
     std::vector<void*> peer_bufs_;                   // freed on peer_dev_
     float *peer_lat_ = nullptr, *peer_h_ = nullptr, *peer_out_ = nullptr;
-    int32_t *peer_ids_ = nullptr, *peer_bounds_ = nullptr, *peer_sub_bounds_ = nullptr;
+    uint16_t *peer_lat_bf16_ = nullptr, *peer_h_bf16_ = nullptr;
+    int32_t *peer_ids_ = nullptr, *peer_bounds_ = nullptr, *peer_sub_bounds_ = nullptr, *peer_blk_ = nullptr;
     int32_t *peer_tok_ = nullptr, *peer_dst_ = nullptr, *peer_exp_ = nullptr, *peer_iota_ = nullptr;
     void *peer_sort_scr_ = nullptr, *peer_xq_lat_ = nullptr, *peer_xq_h_ = nullptr;
     const void **peer_up_ptrs_ = nullptr, **peer_dn_ptrs_ = nullptr;

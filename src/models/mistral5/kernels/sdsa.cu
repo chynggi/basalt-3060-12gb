@@ -586,17 +586,19 @@ struct AttnSmem {
 
 // Warps 0-3 take dims 0-127 (scale group 0), 4-7 dims 128-255: in the dots a warp the keys 8 (w % 4) .. +8 over its
 // group's dims; in the output a warp its group's dims 32 (w % 4) .. +32.
+template <bool Direct>
 __global__ void __launch_bounds__(kAttnThreads) attend_kernel(const float* __restrict__ q, int64_t ld_q,
                                                               const int32_t* __restrict__ pos, const int32_t* __restrict__ sel,
                                                               int heads, int top_k, float scale,
                                                               const uint8_t* __restrict__ cache, int fmt, int chunks,
-                                                              Part* __restrict__ parts, float* __restrict__ outs, int r0) {
-    const int r = r0 + blockIdx.y, c = blockIdx.x, rs = blockIdx.y;
+                                                              Part* __restrict__ parts, float* __restrict__ outs, int r0,
+                                                              float* __restrict__ out_direct) {
+    const int r = r0 + blockIdx.y, c = Direct ? 0 : (int) blockIdx.x, rs = blockIdx.y;
     const int64_t n = (int64_t) pos[r] + 1;
     const int64_t nk = n > top_k ? top_k : n;
-    const int64_t k0 = (int64_t) c * kAttnChunk;
+    const int64_t k0 = Direct ? 0 : (int64_t) c * kAttnChunk;
     if (k0 >= nk) return;
-    const int64_t k1 = min(nk, k0 + kAttnChunk);
+    const int64_t k1 = Direct ? nk : min(nk, k0 + kAttnChunk);
     const KvFmt f = (KvFmt) fmt;
     const size_t rb = kv_row_bytes(f);
     __shared__ __align__(16) AttnSmem sm;
@@ -733,14 +735,49 @@ __global__ void __launch_bounds__(kAttnThreads) attend_kernel(const float* __res
         }
         __syncthreads();
     }
-    const size_t pi = ((size_t) rs * chunks + c) * kSdsaMaxHeads;
+    if constexpr (Direct) {
+        const float inv0 = g < heads ? (1.0f / sm.l[g]) : 0.0f;
+        const float inv1 = (g + 8) < heads ? (1.0f / sm.l[g + 8]) : 0.0f;
+        if (f == KvFmt::Nvfp4) {
+            static_assert(sizeof(sm.k) >= kSdsaMaxHeads * kSdsaHeadDim * sizeof(float), "sm.k must hold [16][256] floats");
+            static_assert(sizeof(sm.v) >= kSdsaHeadDim * sizeof(float), "sm.v must hold 256 floats");
+            float* sm_out = reinterpret_cast<float*>(&sm.k[0][0]);
+            float* sm_xs = reinterpret_cast<float*>(&sm.v[0][0]);
 #pragma unroll
-    for (int j = 0; j < 4; ++j) {
-        const int d = grp * 128 + wq * 32 + j * 8 + 2 * t;
-        if (g < heads) *reinterpret_cast<float2*>(outs + (pi + g) * kSdsaHeadDim + d) = make_float2(o[j][0], o[j][1]);
-        if (g + 8 < heads) *reinterpret_cast<float2*>(outs + (pi + g + 8) * kSdsaHeadDim + d) = make_float2(o[j][2], o[j][3]);
+            for (int j = 0; j < 4; ++j) {
+                const int d = grp * 128 + wq * 32 + j * 8 + 2 * t;
+                if (g < heads) *reinterpret_cast<float2*>(sm_out + g * kSdsaHeadDim + d) = make_float2(o[j][0] * inv0, o[j][1] * inv0);
+                if (g + 8 < heads) *reinterpret_cast<float2*>(sm_out + (g + 8) * kSdsaHeadDim + d) = make_float2(o[j][2] * inv1, o[j][3] * inv1);
+            }
+            __syncthreads();
+            const int d = threadIdx.x;
+            for (int h = 0; h < heads; ++h) {
+                const float val = basalt::kernels::kv4_hadamard256(sm_out[h * kSdsaHeadDim + d], sm_xs, d);
+                out_direct[((size_t) r * heads + h) * kSdsaHeadDim + d] = val;
+            }
+        } else {
+            const size_t base = (size_t) r * heads * kSdsaHeadDim;
+#pragma unroll
+            for (int j = 0; j < 4; ++j) {
+                const int d = grp * 128 + wq * 32 + j * 8 + 2 * t;
+                if (g < heads)
+                    *reinterpret_cast<float2*>(out_direct + base + (size_t) g * kSdsaHeadDim + d) =
+                        make_float2(o[j][0] * inv0, o[j][1] * inv0);
+                if (g + 8 < heads)
+                    *reinterpret_cast<float2*>(out_direct + base + (size_t) (g + 8) * kSdsaHeadDim + d) =
+                        make_float2(o[j][2] * inv1, o[j][3] * inv1);
+            }
+        }
+    } else {
+        const size_t pi = ((size_t) rs * chunks + c) * kSdsaMaxHeads;
+#pragma unroll
+        for (int j = 0; j < 4; ++j) {
+            const int d = grp * 128 + wq * 32 + j * 8 + 2 * t;
+            if (g < heads) *reinterpret_cast<float2*>(outs + (pi + g) * kSdsaHeadDim + d) = make_float2(o[j][0], o[j][1]);
+            if (g + 8 < heads) *reinterpret_cast<float2*>(outs + (pi + g + 8) * kSdsaHeadDim + d) = make_float2(o[j][2], o[j][3]);
+        }
+        if (threadIdx.x < heads) parts[pi + threadIdx.x] = {sm.m[threadIdx.x], sm.l[threadIdx.x]};
     }
-    if (threadIdx.x < heads) parts[pi + threadIdx.x] = {sm.m[threadIdx.x], sm.l[threadIdx.x]};
 }
 
 // Block per row: each head's chunks merged in order (and inverse Hadamard-rotated when V was stored in NVFP4).
@@ -874,11 +911,16 @@ void sdsa_attend(const float* q, int64_t ld_q, const int32_t* pos, const int32_t
     float* outs = reinterpret_cast<float*>(reinterpret_cast<uint8_t*>(scratch) +
                                            (((size_t) slice * chunks * kSdsaMaxHeads * sizeof(Part) + 255) & ~(size_t) 255));
     const cudaStream_t st = (cudaStream_t) stream;
+    if (rows >= 64) {
+        attend_kernel<true><<<dim3(1u, (unsigned) rows), kAttnThreads, 0, st>>>(
+            q, ld_q, pos, sel, heads, top_k, scale, c.kv, (int) c.fmt, 1, nullptr, nullptr, 0, out);
+        check("sdsa_attend");
+        return;
+    }
     for (int r0 = 0; r0 < rows; r0 += slice) {
         const int n = std::min(slice, rows - r0);
-        attend_kernel<<<dim3((unsigned) chunks, (unsigned) n), kAttnThreads, 0, st>>>(q, ld_q, pos, sel, heads, top_k, scale,
-                                                                                      c.kv, (int) c.fmt, chunks, parts, outs,
-                                                                                      r0);
+        attend_kernel<false><<<dim3((unsigned) chunks, (unsigned) n), kAttnThreads, 0, st>>>(
+            q, ld_q, pos, sel, heads, top_k, scale, c.kv, (int) c.fmt, chunks, parts, outs, r0, nullptr);
         merge_kernel<<<(unsigned) n, kAttnThreads, 0, st>>>(pos, heads, top_k, chunks, parts, outs, out, (int) c.fmt, r0);
     }
     check("sdsa_attend");
