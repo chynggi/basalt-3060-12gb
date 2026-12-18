@@ -6,12 +6,15 @@
 #include "basalt/core/device_take.hpp"
 #include "basalt/core/window_sync.hpp"
 #include "basalt/kernels/expert_plan.hpp"
+#include "basalt/core/conversation_cache.hpp"
+#include "basalt/core/device_copy.hpp"
 #include "basalt/kernels/iq_kernels.hpp"
 #include "basalt/kernels/logprobs.hpp"
 #include "models/mistral5/experts.hpp"
 #include "models/mistral5/prompt.hpp"
 
 #include <algorithm>
+#include <cstring>
 
 namespace basalt::models::mistral5 {
 namespace bk = basalt::kernels;
@@ -253,6 +256,7 @@ int64_t Session::keys_of(int64_t last) const {
 // block's caches of the positions whose next token is now known.
 bool Session::settle(int64_t pos, std::string& err) {
     if (pos == 0) {   // a new conversation
+        win_pos_ = 0;
         win_rows_ = 0;
         mtp_next_ = 0;
         cudaMemsetAsync(gs_, 0, gs_floats_ * 4, stream_);
@@ -307,6 +311,139 @@ bool Session::settle(int64_t pos, std::string& err) {
     win_rows_ = 0;
     return true;
 }
+
+
+namespace {
+int cell_fmt_id(KvFmt f) { return 1 + (int) f; }
+}  // namespace
+
+size_t Session::running_bytes() const {
+    const size_t gs_b = gs_floats_ * sizeof(float);
+    const size_t gc_b = (size_t) g_.gdp_layers() * (g_.gdp.conv - 1) * g_.gdp.conv_cols() * sizeof(float);
+    const size_t hl_b = m_.mtp() ? (size_t) g_.n_embd * sizeof(float) : 0;
+    return sizeof(int64_t) + gs_b + gc_b + hl_b;
+}
+
+model::Result Session::running_state(int64_t pos, bool save, core::RunningState& rs) {
+    if (pos < 0 || pos > m_.context())
+        return {model::Status::Refused, "mistral5: checkpoint position past the context"};
+    std::string err;
+    if (save) {
+        if (stale_ && pos > 0) return stale();
+        if (!settle(pos, err)) return {model::Status::Refused, "mistral5: " + err};
+    } else {
+        if (!prompt_end(err)) return {model::Status::Error, "mistral5: " + err};
+    }
+    rs.head.assign(sizeof(int64_t), 0);
+    if (save) std::memcpy(rs.head.data(), &mtp_next_, sizeof(int64_t));
+    rs.regions.clear();
+    rs.peer_regions.clear();
+    rs.further.clear();
+    rs.peer_stream = nullptr;
+    rs.peer_device = -1;
+    rs.stream = stream_;
+    const size_t gs_b = gs_floats_ * sizeof(float);
+    const size_t gc_b = (size_t) g_.gdp_layers() * (g_.gdp.conv - 1) * g_.gdp.conv_cols() * sizeof(float);
+    rs.regions.push_back({gs_, gs_b});
+    rs.regions.push_back({gconv_, gc_b});
+    if (m_.mtp()) rs.regions.push_back({h_last_, (size_t) g_.n_embd * sizeof(float)});
+    return {};
+}
+
+model::Result Session::running_restored(int64_t pos, const uint8_t* head) {
+    int64_t saved_mtp = 0;
+    if (head != nullptr) std::memcpy(&saved_mtp, head, sizeof(int64_t));
+    mtp_next_ = m_.mtp() ? saved_mtp : 0;
+    win_pos_ = pos;
+    win_rows_ = 0;
+    head_rows_ = 0;
+    stale_ = false;
+    if ((int64_t) hist_.size() > pos) hist_.resize((size_t) pos);
+    return {};
+}
+
+size_t Session::cells_bytes(int64_t positions) const {
+    if (positions <= 0) return 0;
+    size_t tot = 0;
+    for (const SdsaCache& c : caches_) tot += (size_t) positions * (kv_row_bytes(c.fmt) + kIdxRowBytes);
+    if (m_.mtp()) tot += (size_t) positions * (kv_row_bytes(mtp_cache_.fmt) + kIdxRowBytes);
+    return tot;
+}
+
+model::Result Session::save_cells(std::vector<core::ConversationKv>& kv, int64_t positions) {
+    if (positions < 0 || positions > m_.context())
+        return {model::Status::Error, "mistral5: positions past the context"};
+    if (cudaStreamSynchronize(stream_) != cudaSuccess)
+        return {model::Status::Error, "mistral5: save_cells sync failed"};
+    kv.clear();
+    if (positions == 0) return {};
+    const size_t n_caches = caches_.size() + (m_.mtp() ? 1 : 0);
+    kv.reserve(n_caches);
+    const auto down = [](const uint8_t* dev, core::ConversationBuffer& to) {
+        return to.visit(0, to.size(), [&](uint8_t* dst, size_t n, size_t at) {
+            return core::device_copy(dst, dev + at, n, cudaMemcpyDeviceToHost) == cudaSuccess;
+        });
+    };
+    const auto capture_one = [&](const SdsaCache& c) -> bool {
+        core::ConversationKv entry;
+        entry.format = cell_fmt_id(c.fmt);
+        entry.page_size = 1;
+        entry.cells = positions;
+        entry.heads = 1;
+        entry.head_dim = kSdsaHeadDim;
+        entry.idx_dim = kIdxDim;
+        entry.k.resize_for_overwrite((size_t) positions * kv_row_bytes(c.fmt));
+        entry.v.resize_for_overwrite((size_t) positions * kIdxRowBytes);
+        if (!down(c.kv, entry.k) || !down(c.idx, entry.v)) return false;
+        kv.push_back(std::move(entry));
+        return true;
+    };
+    for (const SdsaCache& c : caches_)
+        if (!capture_one(c)) return {model::Status::Error, "mistral5: reading an SDSA cache back failed"};
+    if (m_.mtp() && !capture_one(mtp_cache_))
+        return {model::Status::Error, "mistral5: reading the MTP cache back failed"};
+    return {};
+}
+
+model::Result Session::restore_cells(const std::vector<core::ConversationKv>& kv, int64_t positions) {
+    if (positions < 0 || positions > m_.context())
+        return {model::Status::Error, "mistral5: positions past the context"};
+    std::string err;
+    if (!prompt_end(err)) return {model::Status::Error, "mistral5: " + err};
+    if (cudaStreamSynchronize(stream_) != cudaSuccess)
+        return {model::Status::Error, "mistral5: restore_cells sync failed"};
+    if (positions == 0) {
+        win_pos_ = 0;
+        win_rows_ = 0;
+        mtp_next_ = 0;
+        head_rows_ = 0;
+        stale_ = false;
+        return {};
+    }
+    const size_t want = caches_.size() + (m_.mtp() ? 1 : 0);
+    if (kv.size() != want)
+        return {model::Status::Error, "mistral5: a parked conversation has a different cache count"};
+    const auto up = [](uint8_t* dev, const core::ConversationBuffer& from, size_t bytes) {
+        return from.visit(0, bytes, [&](const uint8_t* src, size_t n, size_t at) {
+            return core::device_copy(dev + at, src, n, cudaMemcpyHostToDevice) == cudaSuccess;
+        });
+    };
+    const auto restore_one = [&](SdsaCache& c, const core::ConversationKv& entry) -> bool {
+        const size_t kv_b = (size_t) positions * kv_row_bytes(c.fmt);
+        const size_t idx_b = (size_t) positions * kIdxRowBytes;
+        if (entry.format != cell_fmt_id(c.fmt) || entry.page_size != 1 || entry.cells < positions ||
+            entry.k.size() < kv_b || entry.v.size() < idx_b)
+            return false;
+        return up(c.kv, entry.k, kv_b) && up(c.idx, entry.v, idx_b);
+    };
+    for (size_t i = 0; i < caches_.size(); ++i)
+        if (!restore_one(caches_[i], kv[i]))
+            return {model::Status::Error, "mistral5: restoring an SDSA cache failed"};
+    if (m_.mtp() && !restore_one(mtp_cache_, kv[caches_.size()]))
+        return {model::Status::Error, "mistral5: restoring the MTP cache failed"};
+    return {};
+}
+
 
 std::unique_ptr<model::ModelSession> make_session(Mistral5Model& model, std::string& err) {
     auto s = std::make_unique<Session>(model);

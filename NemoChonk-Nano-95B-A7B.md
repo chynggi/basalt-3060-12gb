@@ -253,3 +253,9 @@ docker compose --env-file .env-nemochonk95b logs -f
 | **Python 코딩 512 tok** | `~33 tok/s` | `33.1 ~ 33.6 tok/s` | **`37.1 tok/s`** (`acc 81%`, `dl 2.5`) | **`38.7 tok/s`** (`+16%`, `acc 83%`, `dl 2.6`, `hit 63.5%`) |
 | **한국어 256 tok** | `27.2 tok/s` | `27.6 ~ 28.8 tok/s` | **`29.2 tok/s`** (`hit 73.6%`) | **`29.3 tok/s`** (`hit 74.7%`) |
 | **NIAH 정확도 (5.6K / 9K)** | 100% | 100% | **100% 정확** | **100% 정확** |
+
+### 6.4 프롬프트 체크포인트 및 RAM/디스크 대화 캐시 (`running_state` + `save_cells`/`restore_cells`)
+- 업스트림 `mistral5`에 미구현이었던 **`running_bytes` / `running_state` / `running_restored`**(DeltaProduct 순환 상태 `gs_` + `gconv_` + `h_last_` + `mtp_next_`, 체크포인트당 **`30.2 MiB`**)와 **`cells_bytes` / `save_cells` / `restore_cells`**(8 SDSA + 1 MTP 캐시)를 구현했습니다.
+- **효과**:
+  - 멀티턴 대화에서 직전 턴 끝부분 토큰이 1개라도 변경되어도 전체 재프리필(`0c`) 대신 직전 체크포인트로 즉시 되감기(**실측 `4,407 reused + 28 read`, `175 ms`, `ttft 0.2s`**)
+  - 단일 슬롯 환경에서 다른 요청(요약·제목 생성·별도 세션)이 끼어들어도 기존 대화를 RAM 캐시로 대피(**`4,466 tok / 137 MiB` 대피 `35 ms`**, 복원 **`6.6 ms`**)하여 장문 프리필 캐시 증발을 방지

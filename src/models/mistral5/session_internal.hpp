@@ -106,6 +106,14 @@ public:
                                model::ImageGrid& grid) override;
     model::Result prefill_embeddings(const float* rows, int n_rows, int64_t pos, model::ImageGrid grid) override;
 
+    // session.cpp (prompt-cache checkpoints & conversation KV cache)
+    size_t running_bytes() const override;
+    model::Result running_state(int64_t pos, bool save, core::RunningState& rs) override;
+    model::Result running_restored(int64_t pos, const uint8_t* head) override;
+    size_t cells_bytes(int64_t positions) const override;
+    model::Result save_cells(std::vector<core::ConversationKv>& kv, int64_t positions) override;
+    model::Result restore_cells(const std::vector<core::ConversationKv>& kv, int64_t positions) override;
+
 private:
     friend class PromptPath;
     static model::Result stale() {
