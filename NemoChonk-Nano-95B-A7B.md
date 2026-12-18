@@ -1,6 +1,6 @@
 # NemoChonk-Nano-95B-A7B-Preview (Mistral 5 Nano) on Basalt RTX 3060×2 (`sm_86`)
 
-이 문서는 **NVIDIA RTX 3060 12GB × 2 (`sm_86`, Ampere, P2P)** 환경에서 `mistralai/NemoChonk-Nano-95B-A7B-Preview` (`mistral5` 아키텍처, MXFP4 MoE + MXFP8 Dense + Pixtral Vision + MTP Depth-3) 모델을 포팅하고, **프리필 최대 9.8배(85 → 839 tok/s)·128K 디코드 인덱서 40배 가속·AVX-512 VNNI·한자/가나 필터·핫 전문가 프로파일**까지 적용해 `basalt`로 구동한 전체 내역과 실측 벤치마크를 정리한 가이드입니다.
+이 문서는 **NVIDIA RTX 3060 12GB × 2 (`sm_86`, Ampere, P2P)** 환경에서 `mistralai/NemoChonk-Nano-95B-A7B-Preview` (`mistral5` 아키텍처, MXFP4 MoE + MXFP8 Dense + Pixtral Vision + MTP Depth-3) 모델을 포팅하고, **프리필 최대 15배(85 → 1,272 tok/s)·디코드 V3 가속(Python 38.7 tok/s)·128K 인덱서/Top-K 가속·Hadamard `--kv nvfp4`·AVX-512 VNNI·한자/가나 필터·핫 전문가 프로파일**까지 적용해 `basalt`로 구동한 전체 내역과 실측 벤치마크를 정리한 가이드입니다.
 
 - **대상 브랜치**: `sm86-mistral5-nano` (기반: `sm86-rtx3060` `bca7373ef`)
 - **원본 체크포인트**: `mistralai/NemoChonk-Nano-95B-A7B-Preview` (BF16/MXFP8/MXFP4, 무손실 `.basalt` 팩 `55.15 GiB`)
@@ -221,3 +221,35 @@ docker compose --env-file .env-nemochonk95b logs -f
 ### 5.2 추가 메모리·속도 튜닝 팁
 - **텍스트·코딩 전용(`VISION=OFF`)**: 이미지 입력이 필요 없다면 `.env-nemochonk95b`에서 `VISION=OFF`로 설정하면 GPU 0 VRAM **`0.85 GiB`**와 시스템 RAM **`3.11 GiB`**를 추가로 확보해 GPU 0 상주 핫 전문가 수를 더 늘릴 수 있습니다.
 - **컨텍스트 축소(`MAX_LEN=131072`)**: 256K 대신 128K로 제한하면 FP8 KV 캐시 예약량이 절반으로 줄어 GPU 0 전문가 캐시 공간이 더 넓어집니다.
+
+---
+
+## 6. Ampere V3 업그레이드 (업스트림 PR 9종 + `w4bf16` + 1패스 `sdsa_attend`)
+
+2026-12-18 업스트림 `m5n` 브랜치의 디코드/장문/KV 최적화 PR 9종(및 기반 `#2859`)을 이식하고, `sm_86` 전용 **BF16 Tensor Core `w4bf16` 프리필 커널** 및 **1패스 Direct `sdsa_attend`**를 추가 적용했습니다.
+
+### 6.1 이식된 업스트림 PR 목록 (10건)
+- **MXFP4 디코드 타일 가속 (`#2859`, `#3075`, `#3083`)**: `cp.async` 공유 메모리 스테이징(`768-wide` 게이트/업 워프 합산 + `4096-wide` Down 활성화 타일 재사용) — `native_expert_parity --gateless` 기준 `16~64 tok` 그룹 디코드 **`-62.4% ~ -65.9%`** 단축 (비트 일치 `0.00e+00`)
+- **디코드 런치·메모리 왕복 축소 (`#3053`, `#3058`, `#3066`)**: 잔차 스트림 I/O 축소, `relu2` / `gdp_gate_norm → q8_1` 1-런치 퓨전(`4.9 → 2.6 us`, `4.8 → 3.0 us`), `latent_combine` · `gdp_prep` 워프 병렬화
+- **128K 장문 Top-K 병렬화 (`#3060`)**: `idx_topk` 다중 CTA 병렬화 — 131K 컨텍스트 `1 row` 기준 **`idx_topk 75 us`** (`idx_scores 152 us`, `sdsa_attend 82 us`)
+- **Hadamard `--kv nvfp4` (`#3086`)**: SDSA KV 캐시를 `528 → 288 B/tok/layer`로 절반 축소(MTP KV 포함)해 GPU 0 VRAM 여유 확보
+- **공용 오버헤드 제거 (`#3087`, `#3088`)**: 전 전문가 VRAM 상주 시 doorbell 우회 + `PromptPath::mx8` `bounds1` pinned 캐시
+
+### 6.2 V3 커스텀 `sm_86` 커널 (`c8c86da61`)
+- **`src/models/mistral5/kernels/w4bf16.cu`**:
+  - `sm_86` 네이티브 BF16 Tensor Core(`mma.sync.aligned.m16n8k16.row.col.f32.bf16.bf16.f32`) 기반 MXFP4×BF16 그룹 GEMM
+  - 코얼레스드 MXFP4 가중치 적재(`128×34 B`) + 레지스터 직접 `__byte_perm` E2M1→BF16 언팩 + **Up 패스 `relu2(tanhf clamp)→BF16` 퓨전** + **Down 패스 코얼레스드 FP32 scatter**
+  - GPU 0 및 GPU 1(Peer) 병렬 실행에 동시 적용되어 FP32 중간 버퍼와 양자화 커널 3종을 제거(**GPU 0 VRAM `-516 MiB` 절감**, 256K `--kv nvfp4`에서 청크 `4,096 → 6,656` row로 확대)
+  - 단일 RTX 3060 (28 SM) 마이크로벤치(`8K×10 / 512`): **`up 36.7 ms (14.0 TOP/s)` / `dn 27.7 ms (18.6 TOP/s)`**
+- **`src/models/mistral5/kernels/sdsa.cu` (`Direct` 1패스 `sdsa_attend`)**:
+  - `rows >= 64` 프리필 구간에서 4-청크 분할 및 `merge_kernel`을 생략하고 1패스로 직접 `out`을 기록 (`fp8`/`int8`/`nvfp4` 전체 지원, `sdsa_attend_direct` 3종 패리티 통과)
+
+### 6.3 V3 실기 2× RTX 3060 12GB (`peer`, 256K) A/B 벤치마크
+
+| 지표 (`temp=0.0`) | 초기 (`moe_mxfp8`) | V2 (`mmq`+Peer) | **V3 (`--kv fp8`)** | **V3 (`--kv nvfp4`)** |
+| :--- | :---: | :---: | :---: | :---: |
+| **5.6K~6.5K 콜드 프리필** | `85.3 tok/s` | `670.0 tok/s` (`9.7s`) | **`1,112 tok/s` (`5.1s`)** | **`1,138 tok/s` (`5.0s`)** |
+| **9K~10.3K 콜드 프리필** | `~85 tok/s` | `699.4 tok/s` (피크 `839`) | **`1,027 tok/s` (`8.8s`)** | **`995 tok/s` (청크 피크 `1,272 tok/s`)** |
+| **Python 코딩 512 tok** | `~33 tok/s` | `33.1 ~ 33.6 tok/s` | **`37.1 tok/s`** (`acc 81%`, `dl 2.5`) | **`38.7 tok/s`** (`+16%`, `acc 83%`, `dl 2.6`, `hit 63.5%`) |
+| **한국어 256 tok** | `27.2 tok/s` | `27.6 ~ 28.8 tok/s` | **`29.2 tok/s`** (`hit 73.6%`) | **`29.3 tok/s`** (`hit 74.7%`) |
+| **NIAH 정확도 (5.6K / 9K)** | 100% | 100% | **100% 정확** | **100% 정확** |
