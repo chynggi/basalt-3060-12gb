@@ -67,7 +67,7 @@ __global__ void sampler_greedy_kernel(const float* __restrict__ logits, int n_vo
     int best = n_vocab;
     for (int v = threadIdx.x; v < n_vocab; v += blockDim.x) {
         if (!token_allowed(p, v)) continue;
-        const float s = apply_penalties(p.logit_bias ? l[v] + p.logit_bias[v] : l[v], hit_count(v), p);
+        const float s = apply_penalties(biased_logit(l, v, p), hit_count(v), p);
         if (s > bv) { bv = s; best = v; }
     }
     for (int off = 16; off > 0; off >>= 1) {

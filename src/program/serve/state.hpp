@@ -521,6 +521,8 @@ public:
         basalt::program::ScriptGuard script_guard{};
         std::vector<float> bias;
         int lp_top = -1;   ///< the request's logprobs=K: a BP line ahead of the BT line for every kept pick (-1: off)
+        bool hanja_enabled = false;
+        bool in_answer = true;
         // the drafter's side of the slot: the drafts its session left for the slot's next window and their chances, its
         // prompt-lookup history and last proposal
         int32_t dr[basalt::spec::DraftPolicy::kMaxT] = {};

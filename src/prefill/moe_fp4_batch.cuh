@@ -35,7 +35,7 @@ struct BatchGemmArgs {
 };
 
 template <bool GATHER, bool SWIGLU>
-__global__ __launch_bounds__(kThreads, 1) void batch_gemm_kernel(const BatchGemmArgs a) {
+__global__ __launch_bounds__(kThreads, BASALT_CUDA_CC >= 90 ? 1 : 2) void batch_gemm_kernel(const BatchGemmArgs a) {
     constexpr int TM = 1, NS = stages<TM>();
     const int b0 = a.blk_off[0], b_end = a.blk_off[a.n];
     const int y = b0 + (int) blockIdx.y;
@@ -132,10 +132,7 @@ __global__ __launch_bounds__(kThreads, 1) void batch_gemm_kernel(const BatchGemm
                             smem_addr(as + row * 64 + swz(row, s * 32 + a_col)));
                 asc[mt] = *(const uint32_t*) (as + kACodeBytes + (mt * 16 + sfa_row) * 8 + 4 * s);
             }
-#pragma unroll
-            for (int mt = 0; mt < 4; ++mt)
-#pragma unroll
-                for (int r = 0; r < 4; ++r) mma_fp4(acc[mt][r], af[mt], b0r[r], b1r[r], asc[mt], sb[r]);
+            mma_fp4_tile<4>(acc, af, b0r, b1r, asc, sb);
         }
     }
     cp_wait<0>();

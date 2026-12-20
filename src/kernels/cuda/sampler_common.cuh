@@ -30,6 +30,13 @@ __device__ __forceinline__ int history_count(const int* __restrict__ h, int n, i
     return c;
 }
 
+__device__ __forceinline__ float biased_logit(const float* __restrict__ l, int v, const SamplerParams& p) {
+    float s = l[v];
+    if (p.logit_bias) s += p.logit_bias[v];
+    if (p.hanja_bias) s += p.hanja_bias[v];
+    return s;
+}
+
 __device__ __forceinline__ float apply_penalties(float logit, int count, const SamplerParams& p) {
     if (count <= 0) return logit;
     if (logit <= 0.0f) logit *= p.penalty_repeat;
@@ -44,7 +51,7 @@ __device__ __forceinline__ bool token_allowed(const SamplerParams& p, int v) {
 
 __device__ __forceinline__ float masked_logit(const float* l, int v, const SamplerParams& p) {
     if (!token_allowed(p, v)) return __int_as_float(0xff800000);
-    return p.logit_bias ? l[v] + p.logit_bias[v] : l[v];
+    return biased_logit(l, v, p);
 }
 
 }  // namespace

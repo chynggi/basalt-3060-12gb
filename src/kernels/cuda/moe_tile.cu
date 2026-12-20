@@ -222,6 +222,15 @@ void check_shape(const Experts& e, const TilePlan& p, const char* what) {
     }
 }
 
+#if BASALT_CUDA_CC < 90
+template<int TY, int KH, int KF>
+void layout_gate_up_by_pairs(const NativeExpertLayout& L, int n_expert, const TilePlan& p, const uint16_t* xh, uint16_t* h,
+                             cudaStream_t s);
+template<int TY, int KH, int KF>
+void layout_down_by_pairs(const NativeExpertLayout& L, int n_expert, const TilePlan& p, const uint16_t* h, float* y,
+                          cudaStream_t s);
+#endif
+
 }  // namespace
 
 void gate_up_tile(const Experts& e, const TilePlan& p, const float* x, int rows, uint16_t* xh, uint16_t* h, void* stream) {
@@ -239,6 +248,7 @@ void gate_up_tile(const Experts& e, const TilePlan& p, const float* x, int rows,
         check("moe gate_up_tile");
         return;
     }
+#if BASALT_CUDA_CC >= 90
     const bool small_bulk = p.pairs < kWideGateUp && compact_sm();
     if (p.pairs < kWideGateUp && !small_bulk) {
         gate_up_one<GateUpSmall>(e, p, x, h, s);
@@ -249,6 +259,13 @@ void gate_up_tile(const Experts& e, const TilePlan& p, const float* x, int rows,
         else if (p.pairs <= kMidGateUp) gate_up_one<GateUpMid>(e, p, xh, h, s);
         else gate_up_one<GateUp>(e, p, xh, h, s);
     }
+#else
+    {
+        const int words = rows * kHidden / 2;
+        launch_pdl(rows_kernel, dim3((unsigned) ((words + 255) / 256)), dim3(256), 0, s, x, words, reinterpret_cast<uint32_t*>(xh));
+        layout_gate_up_by_pairs<xt::kNvfp4, kHidden, kFf>(layout_of(e), e.n_expert, p, xh, h, s);
+    }
+#endif
     check("moe gate_up_tile");
 }
 
@@ -283,6 +300,7 @@ void down_tile(const Experts& e, const TilePlan& p, const uint16_t* h, float* y,
         return;
     }
     const cudaStream_t s = (cudaStream_t) stream;
+#if BASALT_CUDA_CC >= 90
     if (e.ff == 256) {
         if (p.pairs < kWideDown) down_one<256, Down256>(e, p, h, y, s);
         else down_one<256, DownWide256>(e, p, h, y, s);
@@ -294,6 +312,10 @@ void down_tile(const Experts& e, const TilePlan& p, const uint16_t* h, float* y,
             down_one<kFf, DownWide>(e, p, h, y, s);
         }
     }
+#else
+    if (e.ff == 256) layout_down_by_pairs<xt::kNvfp4, kHidden, 256>(layout_of(e), e.n_expert, p, h, y, s);
+    else layout_down_by_pairs<xt::kNvfp4, kHidden, kFf>(layout_of(e), e.n_expert, p, h, y, s);
+#endif
     check("moe down_tile");
 }
 

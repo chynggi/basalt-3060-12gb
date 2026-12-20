@@ -30,6 +30,7 @@ __global__ __launch_bounds__(128, 2) void grouped_up_kernel(const std::uint8_t* 
                                                             const std::uint8_t* weights, const Bf* weight_scales,
                                                             UpOutput output, const float* latent, const float* staged,
                                                             float* updated) {
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 1000
     using S = GroupedUpSchedule<Sg, Tokens>;
     constexpr int Rows = S::kBlockRows, Group = Sg::kUpGroup, Groups = Sg::kRank / Group;
     constexpr int Threads = S::kThreads;
@@ -163,6 +164,7 @@ __global__ __launch_bounds__(128, 2) void grouped_up_kernel(const std::uint8_t* 
                                                   __bfloat1622float2(*reinterpret_cast<const Pair*>(row_scales + row))};
     };
     A8UpEpilogue<>::template finish<S, true>(output, shared, sum, row_begin, 0, load);
+#endif
 }
 
 // Weight-cached wide up kernel for m > 80: stages w_up (32 x 256 = 8 KiB) and its 32 BF16 row scales once into SMEM
@@ -172,6 +174,7 @@ template <class Sg, int Chunks>
 __global__ __launch_bounds__(128, 4) void grouped_up_wide_kernel(const std::uint8_t* input, const float* input_scales,
                                                                  const std::uint8_t* weights, const Bf* weight_scales,
                                                                  UpOutput output) {
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 1000
     using S = GroupedUpSchedule<Sg, 16>;
     constexpr int Rows = S::kBlockRows, Group = Sg::kUpGroup, Tokens = 16, Threads = S::kThreads;
     static_assert(Sg::kRank == Group && Rows == 32);
@@ -262,6 +265,7 @@ __global__ __launch_bounds__(128, 4) void grouped_up_wide_kernel(const std::uint
         }
         A8UpEpilogue<>::template finish<S, true>(sub_out, epi, sum, row_begin, 0, load);
     }
+#endif
 }
 
 }  // namespace

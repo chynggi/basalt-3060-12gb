@@ -262,7 +262,7 @@ bool Verifier::run_begin(int T, const int32_t* tokens, int64_t pos0, std::string
     // until the stream moves (its hardware queue full) - the window would wait for the host and the host for the window
     const float phase_t = phase_.active() ? phase_.think_temperature : sampling_.temperature;
     const bool sampled = phase_t > 0.0f && (!sampling_.greedy || phase_.active());
-    const bool biased = sampling_.logit_bias != nullptr;
+    const bool biased = sampling_.logit_bias != nullptr || sampling_.hanja_bias != nullptr;
     const bool early_sample = le_ >= g.n_layers && head_sampling_ && (sampled || hist_d_ != nullptr || biased);
     // the draft probe: row t asks for the probability of the window's token t + 1
     const bool probe = draft_probe_ && head_sampling_ && sampled && T > 1 && le_ >= g.n_layers;

@@ -2,6 +2,7 @@
 #include "basalt/core/device_copy.hpp"
 #include "basalt/core/vmm.hpp"
 #include "common.hpp"
+#include "basalt/models/qwen4exp/kernels/hc_fused_ada.hpp"
 
 #include <numeric>
 
@@ -417,6 +418,7 @@ bool MtpDrafter::load(const MtpFiles& files, const ModelGeometry& g, SessionStat
         return false;
     }
     basalt::kernels::hc_fused_init();
+    basalt::kernels::hc_fused_ada_init();
     if (cudaStreamCreateWithPriority(&cs3_, cudaStreamNonBlocking, prio) != cudaSuccess ||
         cudaEventCreateWithFlags(&ev_pf_, cudaEventDisableTiming) != cudaSuccess ||
         cudaEventCreateWithFlags(&ev_pfj_, cudaEventDisableTiming) != cudaSuccess) {
@@ -431,13 +433,26 @@ bool MtpDrafter::load(const MtpFiles& files, const ModelGeometry& g, SessionStat
                                                     std::make_tuple("input_mix_weight_up.weight", D, LR)}) {
                     Tensor t;
                     t.name = std::string(p) + m;
+#if BASALT_CUDA_CC < 100
+                    t.kind = "bf16";
+#else
                     t.kind = "fp8";
+#endif
                     t.rows = rows;
                     t.cols = cols;
                     t.dev = hc_fp8_draft("mtp." + t.name, rows, cols, plan);
                     if (t.dev == nullptr) { err = "mtp: no FP8 copy of " + t.name + " (the pack's hc_fp8 section)"; return false; }
                     tensors_.push_back(t);
                 }
+#if BASALT_CUDA_CC < 100
+            if (basalt::kernels::hc8_enabled()) {
+                const int HCn = (int) g.hc;
+                for (const char* p : {"attn_hyper_connection.", "mlp_hyper_connection.", "hyper_connection_mixer."}) {
+                    const uint16_t* wi = bf16((std::string(p) + "block_inject_weight.weight").c_str());
+                    if (wi != nullptr) hc8_defer_prepare(wi, HCn, D);
+                }
+            }
+#endif
         } else if (basalt::kernels::hc8_enabled()) {   // the draft layer's reads on 8-bit copies too
             const int LR = (int) g.hc_lr, D = (int) (g.hc * g.n_embd), HCn = (int) g.hc;
             for (const char* p : {"attn_hyper_connection.", "mlp_hyper_connection.", "hyper_connection_mixer."}) {

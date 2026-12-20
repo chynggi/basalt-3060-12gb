@@ -818,6 +818,9 @@ class ProcessEngine(EngineControl, EngineSlots, EngineBatch, EngineSolo):
         gp = gprompt_key(sampling.get(GPROMPT_KEY)) if gram else ""
         reply = sampling.get(REPLY_KEY)
         rk = f" reply={int(reply)}" if _number(reply) and int(reply) > 0 else ""   # the ids past it are the reply so far
+        hf = sampling.get("hanja_filter")
+        if isinstance(hf, bool):
+            keys += f" hanja_filter={int(hf)}"
         sf_mode = sampling.get("script_filter")
         sfk = f" script_filter={sf_mode}" if sf_mode in ("off", "auto", "ban-cjk", "ban-latin") else ""
         out = keys + ProcessEngine.projection_key(sampling) + bias_key(sampling.get(BIAS_KEY)) \

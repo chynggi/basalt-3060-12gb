@@ -221,6 +221,7 @@ class ServiceCore:
             row["basalt"] = dict(self.card)
         if n_ctx:
             row["context_length"] = n_ctx       # the top-level field OpenAI-shaped clients read; an unknown context is left out
+            row["max_model_len"] = n_ctx
         return row
 
     def _think_close_tag(self) -> str:

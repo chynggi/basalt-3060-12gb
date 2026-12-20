@@ -24,6 +24,7 @@ struct Segment : G {
 template <class S, Mode M, bool Inject>
 __global__ __launch_bounds__(256) void combine_stream_encode(Inputs o, const Bf* weight, std::uint8_t* codes,
                                                              float* controls, Bf* normalized) {
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 1000
     constexpr int H = S::kWidth, Parts = S::kSegmentPartitions, LocalParts = Parts / 4;
     static_assert(Parts >= 4 && Parts <= 32);
     constexpr int WarpsPerPart = 8 / LocalParts;
@@ -99,6 +100,7 @@ __global__ __launch_bounds__(256) void combine_stream_encode(Inputs o, const Bf*
     for (int p = 0; p < 4; ++p)
         bits[p] = __nv_cvt_float2_to_fp8x2(make_float2(x[p].x * inv, x[p].y * inv), __NV_SATFINITE, __NV_E4M3);
     store_vec(codes + start, load_vec<uint2>(bits));
+#endif
 }
 
 // a stage for every K step of a partition (or 2 stages for wider tiles so SMEM stays compact):
@@ -112,6 +114,7 @@ struct SmallDownSchedule : Fp8A8TmaMmaSchedule<Columns, Sg::kSmallRows, 128, Col
 template <class Sg, int Columns, int Stages = Sg::kSegmentK / 128>
 __global__ __launch_bounds__(SmallDownSchedule<Sg, Columns, Stages>::kThreads, 1) void down_small(
     const __grid_constant__ Fp8TmaDescriptors maps, float* partials, int columns) {
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 1000
     if (threadIdx.x == 0) trigger_dependents();
     using S = SmallDownSchedule<Sg, Columns, Stages>;
     constexpr int Rows = S::kBlockRows, K = S::kBlockK;
@@ -188,6 +191,7 @@ __global__ __launch_bounds__(SmallDownSchedule<Sg, Columns, Stages>::kThreads, 1
                 *reinterpret_cast<float2*>(out + 8 * TokenStride) = make_float2(sum[mt][mr][2], sum[mt][mr][3]);
         }
     }
+#endif
 }
 
 template <class Sg>
@@ -200,6 +204,7 @@ template <class Sg, bool Injection, int PartialColumns>
 __global__ __launch_bounds__(Sg::kUpGroup) void finish_small_down(const float* partial, const Bf* weights,
                                                                   const float* control, std::uint8_t* codes,
                                                                   float* scales, float* injection, int columns) {
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 1000
     if (threadIdx.x == 0) trigger_dependents();
     wait_for_dependencies();
     const int tid = threadIdx.x, token = blockIdx.y, group = blockIdx.x;
@@ -225,6 +230,7 @@ __global__ __launch_bounds__(Sg::kUpGroup) void finish_small_down(const float* p
             injection[token * Sg::kStreams + tid] = dot;
         }
     }
+#endif
 }
 
 }  // namespace

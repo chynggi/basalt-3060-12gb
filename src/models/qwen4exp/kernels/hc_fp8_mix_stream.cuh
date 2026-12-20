@@ -36,6 +36,7 @@ template <int Columns, Mode M, bool Inject>
 __global__ __launch_bounds__(1024, 1) void combine_stream_down(Inputs o, const std::uint8_t* down_codes,
                                                                 const Bf* down_scales, const Bf* inject_w, float* staged,
                                                                 Bf* normalized, float* values, float* inject_out) {
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 1000
     constexpr int H = G::kWidth, R = G::kRank, K = G::kTotal, Parts = kDownParts, Rows = kDownRowsPerCta;
     // Not down_small's `storage`: EDG reads same-named extern __shared__ arrays across one TU's kernels as one
     // entity, and 16 against its 128 is an error when nvcc's host compiler is clang.
@@ -177,6 +178,7 @@ __global__ __launch_bounds__(1024, 1) void combine_stream_down(Inputs o, const s
         for (int part = 0; part < Parts; ++part) sum = fmaf(partial[(part * Columns + t) * Rows + r], scales[t][part], sum);
         values[t * R + row0 + r] = silu(sum * __bfloat162float(down_scales[row0 + r]) * .25F);
     }
+#endif
 }
 
 }  // namespace

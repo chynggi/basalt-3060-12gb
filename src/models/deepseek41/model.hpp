@@ -22,6 +22,7 @@
 
 #include <array>
 #include <map>
+#include <unordered_set>
 #include <memory>
 #include <string>
 #include <vector>
@@ -224,6 +225,9 @@ private:
     std::map<std::string, DevTensor> dev_;
     void* vhead_proxy_ = nullptr;             ///< 2-bit proxy of Q6_K output.weight on card_device(head_card())
     void* vhead_ws_ = nullptr;                ///< shared 256 KiB scratch for kernels::q6k_vhead on head_card()
+    std::unordered_set<std::string> bf16_routers_;
+    void probe_bf16_routers();
+    uint64_t dev_bytes_of(const std::string& name, const TensorRef& t) const;
     std::string diag_dump_, path_;
     int diag_tier_ram_ = -1, diag_tier_vram_ = -1;
     model::GpuCards gpus_;                    ///< the cards the load received

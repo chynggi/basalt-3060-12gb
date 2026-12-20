@@ -204,7 +204,7 @@ void sample_tokens_impl(int split, const float* logits, int n_tokens, int n_voca
         // `sampler_greedy_cluster_kernel`.
         // One block per token, 1,024 threads over the vocabulary.  See `sampler_greedy_kernel`.
         const int gthreads = 1024;
-        if (!(shmem == 0 && p.logit_bias == nullptr && p.allow_mask == nullptr && sample_greedy_cluster(logits, n_tokens, n_vocab, out, stream))) {
+        if (!(shmem == 0 && p.logit_bias == nullptr && p.hanja_bias == nullptr && p.allow_mask == nullptr && sample_greedy_cluster(logits, n_tokens, n_vocab, out, stream))) {
             ensure_dynamic_smem((const void*) sampler_greedy_kernel, 0, shmem);
             sampler_greedy_kernel<<<(unsigned) n_tokens, gthreads, shmem, cs>>>(
                 logits, n_vocab, history, history_len, p, p.penalty_last_n, p.penalty_last_n, out);

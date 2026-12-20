@@ -6,7 +6,9 @@
 #include "basalt/artifact/gguf_reader.hpp"  // ggml_type_name, for the dense types a pack carries
 #include "basalt/core/expert_tier.hpp"
 #include "basalt/core/window_sync.hpp"
+#include "basalt/kernels/cpu/exl3_cpu.hpp"
 #include "basalt/kernels/dense_ops.hpp"
+#include "basalt/kernels/exl3_kernels.hpp"
 #include "basalt/kernels/elementwise.hpp"   // add_inplace, the drafter block's residual adds
 #include "basalt/kernels/iq_kernels.hpp"
 #include "basalt/kernels/mhc.hpp"
@@ -147,7 +149,8 @@ bool GlmForward::mlp(int layer, const float* normed, int T, std::string& err) {
         // what this layer's head left the bus of the promotions queued before it
         tier->pump(tlayer, 2 + nt);
         // one q8_1 activation per token of the block, for every expert the card computes
-        kernels::native_quantize_q8_1(normed + (size_t) t0 * E, x_q8_, E, nt, session_.stream());
+        if (!kernels::cpu::exl3_supported(L.gu_type) && !kernels::cpu::stq_pair_supported(L.gu_type))
+            kernels::native_quantize_q8_1(normed + (size_t) t0 * E, x_q8_, E, nt, session_.stream());
         // the block's distinct picks, and which of its rows each one covers
         int32_t uniq[kMaxSumRows];
         int uidx[kMaxSumRows];   // [t * K + k] -> index into uniq
@@ -205,8 +208,14 @@ bool GlmForward::mlp(int layer, const float* normed, int T, std::string& err) {
         const auto gpu_share = [&](ExpertPlan& pl, int ngroups, int nentries, void* dev_plan) {
             put_words(&pl, dev_plan, kPlanWords, session_.stream());
             const ExpertPlan* dp = (const ExpertPlan*) dev_plan;
-            kernels::native_expert_grouped_clamped(L, clamp_exp, dp->ptr, dp->start, dp->ng, dp->dst, dp->tok, ngroups,
-                                                   nentries, x_q8_, ex_scr_, ex_rows_, session_.stream());
+            if (kernels::cpu::exl3_supported(L.gu_type) || kernels::cpu::stq_pair_supported(L.gu_type)) {
+                kernels::exl3_expert_grouped(L, dp->ptr, dp->start, dp->ng, dp->dst, dp->tok, ngroups, nentries,
+                                             normed + (size_t) t0 * E, ex_scr_, ex_rows_, session_.stream(), 0,
+                                             clamp_exp);
+            } else {
+                kernels::native_expert_grouped_clamped(L, clamp_exp, dp->ptr, dp->start, dp->ng, dp->dst, dp->tok,
+                                                       ngroups, nentries, x_q8_, ex_scr_, ex_rows_, session_.stream());
+            }
         };
         ExpertPlan held{}, fetched{};
         int ngh = 0, neh = 0, ngf = 0, nef = 0;

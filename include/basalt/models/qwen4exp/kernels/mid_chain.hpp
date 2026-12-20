@@ -43,6 +43,7 @@ struct MidChainArgs {
 constexpr int kMidStampCtas = 170, kMidStampPts = 24;
 
 /// Allocate the kernel's scratch on the current device (outside a stream capture, once).
+void mid_chain_ada_enable(bool on, bool z_dense_tc);
 void mid_chain_init();
 /// Load the kernel for a layer width and projection type triple on the current device, every window width (stamps: the
 /// bench's stamping instances); outside a stream capture, after mid_chain_init.  Only readied triples run the kernel.

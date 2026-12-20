@@ -253,6 +253,8 @@ public:
     void set_sampling(const basalt::kernels::SamplerParams& sp) {
         sampling_ = sp;   // row t of a window at pos0 draws Philox(seed, pos0 + t): see run()
         phase_.reset(sp.think_temperature, sp.think_close_id, sp.think_close_seq, sp.think_close_seq_n);
+        sampling_.logit_bias = logit_bias_host_.empty() ? nullptr : logit_bias_device_;
+        sampling_.hanja_bias = (sp.hanja_filter && hanja_bias_device_ != nullptr) ? hanja_bias_device_ : nullptr;
         if (next_) next_->set_sampling(sp);
     }
     /// The sampler's buffers for a list longer than its top_k kernels keep (top_k 0, or above 64), on the stream the
@@ -262,6 +264,11 @@ public:
     /// q6k_vhead, or a Q8_0 head's screened window, q80p_vhead) is run again exactly over the window's T columns, the
     /// plain kernel's bits.  Other heads, or a window whose head was exact: nothing.
     bool exact_head_rows(int T, std::string& err);
+    /// One request's token bias (one float per vocabulary entry, added to the logits before the sampler chain); empty
+    /// clears it.  Applies to this verifier's own sampling only: the drafter never sees it.  Call before set_sampling;
+    /// copied to the final stage's device only when it changed.
+    bool set_logit_bias(const std::vector<float>& bias, std::string& err);
+    bool set_hanja_bias(const std::vector<float>& bias, std::string& err);
     /// Draws row `t` of the window just run again under optional packed allow bitmask `allow_mask` (`n_words` uint32_t
     /// words; bit 0 bans) and optional per-token `bias` (`n_vocab` floats, overriding the request's logit_bias for this
     /// draw when non-null), keeping penalties, filters and position draw. `pos0` is the window's first position; a
@@ -447,7 +454,10 @@ public:
         if (tp_peer_) tp_peer_->set_solo_rope_offset(offset);
     }
     void set_slot_sampling(int slot, const basalt::kernels::SamplerParams& sp) {
-        if (slot >= 0 && slot < (int) slot_sp_.size()) slot_sp_[(size_t) slot] = sp;
+        if (slot >= 0 && slot < (int) slot_sp_.size()) {
+            slot_sp_[(size_t) slot] = sp;
+            slot_sp_[(size_t) slot].hanja_bias = (sp.hanja_filter && hanja_bias_device_ != nullptr) ? hanja_bias_device_ : nullptr;
+        }
         // a phased request runs one slot (the loop adapter does too): the last request's split is the active one
         phase_.reset(sp.think_temperature, sp.think_close_id, sp.think_close_seq, sp.think_close_seq_n);
         if (next_) next_->set_slot_sampling(slot, sp);
@@ -682,6 +692,9 @@ private:
     void pick_ple_dev();
     bool head_sampling_ = true;          ///< set_head_sampling
     bool draft_probe_ = false;           ///< set_draft_probe
+    std::vector<float> logit_bias_host_;
+    float* logit_bias_device_ = nullptr;
+    float* hanja_bias_device_ = nullptr;
     float* row_bias_device_ = nullptr;      ///< resample_row's per-row bias override (e.g. ScriptGuard)
     uint32_t* row_mask_device_ = nullptr;   ///< resample_row's packed allow bitmask
     float* lp_buf_ = nullptr;            ///< row_logprobs: its scratch, kLogprobStride floats a row, then the picks
@@ -860,6 +873,7 @@ private:
     float *inj_ = nullptr, *inj2_ = nullptr, *lo_ = nullptr, *rs_ = nullptr, *xn_ = nullptr;
     uint8_t* xq_ = nullptr;                                   // T columns of q8_1
     uint8_t* sh_xq_ = nullptr;                                // T columns of q8_1 for shared expert branch
+    uint8_t* mid_yq_ = nullptr;                               // sm_86/89 mid_chain_ada output q8_1 (apart from xq_)
     float *qkv_L_ = nullptr, *h_L_ = nullptr, *gate_L_ = nullptr, *beta_L_ = nullptr;   // per GDN layer
     float *z_ = nullptr, *y_ = nullptr;
     float* gab_ = nullptr;                                    // a batch window's GDN gates: alpha [T][HV], then beta
@@ -983,5 +997,7 @@ bool hc_fp8_place(WeightTable& wt, int64_t lb, int64_t le, uint8_t* at, LoadPlan
 /// The draft layer's copy of `name` ("mtp." + its mtp/dense name) on the current device, registered with hc_fp8: its
 /// codes (the key its reads pass as the matrix), or nullptr (no such copy, or no VRAM).
 const uint8_t* hc_fp8_draft(const std::string& name, int rows, int cols, LoadPlan& reads);
+void hc8_defer_prepare(const uint16_t* w, int rows, int cols);
+void hc8_finish_pending();
 
 }  // namespace basalt::core

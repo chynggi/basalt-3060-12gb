@@ -144,6 +144,18 @@ Flow Request::decode_loop(B& b) {
             a = b.accept_drafts(T);
         }
         int emit_a = a;   // last row whose pick is emitted (< e0 if grammar hits a dead end on row e0)
+        // Clamp at </think>/<think> BEFORE grammar scanning so gguard never consumes tokens past the boundary.
+        if (ppl == nullptr && req_hanja_filter && !runtime_.o.hanja_mask.empty() && runtime_.o.hanja_penalty > 0.0f &&
+            (runtime_.o.hanja_think_end >= 0 || runtime_.o.hanja_think_start >= 0)) {
+            for (int i = e0; i <= emit_a; ++i) {
+                const int32_t y = outv[(size_t) i];
+                if ((!req_in_answer && runtime_.o.hanja_think_end >= 0 && y == runtime_.o.hanja_think_end) ||
+                    (req_in_answer && runtime_.o.hanja_think_start >= 0 && y == runtime_.o.hanja_think_start)) {
+                    emit_a = a = i;
+                    break;
+                }
+            }
+        }
         if (script_guard.on && ppl == nullptr && runtime_.script_vocab) {
             const int max_emit = e0 + (int) std::max<int64_t>(0, max_new - produced_n);
             if (!script_guard.check_window(
@@ -217,6 +229,19 @@ Flow Request::decode_loop(B& b) {
                 while (a < T - 1 && window[(size_t) a + 1] == outv[(size_t) a]) ++a;
                 emit_a = a;
                 scan_from = miss + 1;
+            }
+        }
+        if (ppl == nullptr && req_hanja_filter && !runtime_.o.hanja_mask.empty() && runtime_.o.hanja_penalty > 0.0f &&
+            (runtime_.o.hanja_think_end >= 0 || runtime_.o.hanja_think_start >= 0)) {
+            for (int i = e0; i <= emit_a; ++i) {
+                const int32_t y = outv[(size_t) i];
+                if (!req_in_answer && runtime_.o.hanja_think_end >= 0 && y == runtime_.o.hanja_think_end) {
+                    req_in_answer = true;
+                    req_sp.hanja_filter = true;
+                } else if (req_in_answer && runtime_.o.hanja_think_start >= 0 && y == runtime_.o.hanja_think_start) {
+                    req_in_answer = false;
+                    req_sp.hanja_filter = false;
+                }
             }
         }
         if (req_logprobs >= 0 && ppl == nullptr && emit_a >= e0) {   // the picks are final: read their rows before the commit

@@ -64,6 +64,7 @@ __device__ __forceinline__ int eff_rows(const int32_t* pos, int n_tokens, int ra
 
 // score[t][j] over j < n_comp for CacheFormat::Fp16 (only rows visible to a token of the call are written);
 // -inf where the row is not visible to the token or its block is not a candidate.
+template <bool kFp4p = false>
 __global__ void idx_score_kernel(const float* __restrict__ iq, const float* __restrict__ iw,
                                  const int32_t* __restrict__ pos, const uint8_t* __restrict__ ik, int n_comp,
                                  int ratio, int block_size, const uint8_t* __restrict__ blk_ok, int blk_ld,
@@ -89,23 +90,39 @@ __global__ void idx_score_kernel(const float* __restrict__ iq, const float* __re
         float acc[kIdxHeads];
     #pragma unroll
         for (int h = 0; h < kIdxHeads; ++h) acc[h] = 0.f;
-        const uint8_t* row = ik + (size_t) j * (kIdxDim * 2);
-        for (int c = 0; c < kIdxDim / 8; ++c) {
-            float k[8];
-            const uint4 u = reinterpret_cast<const uint4*>(row)[c];
-            const __half2* hp = reinterpret_cast<const __half2*>(&u);
-    #pragma unroll
-            for (int i = 0; i < 4; ++i) {
-                const float2 f = __half22float2(hp[i]);
-                k[2 * i] = f.x;
-                k[2 * i + 1] = f.y;
+        if constexpr (kFp4p) {
+            const uint32_t* row = reinterpret_cast<const uint32_t*>(ik + (size_t) j * kIdxRowBytes);
+            const uint32_t scales = row[kIdxDim / 8];
+            for (int c = 0; c < kIdxDim / 8; ++c) {
+                float k[8];
+                rows::fp4p_values<8>(row[c], (scales >> (8 * (c >> 2))) & 0xffu, k);
+        #pragma unroll
+                for (int h = 0; h < kIdxHeads; ++h) {
+                    const float4 a = *reinterpret_cast<const float4*>(&q[h * kIdxDim + c * 8]);
+                    const float4 b = *reinterpret_cast<const float4*>(&q[h * kIdxDim + c * 8 + 4]);
+                    acc[h] += k[0] * a.x + k[1] * a.y + k[2] * a.z + k[3] * a.w + k[4] * b.x + k[5] * b.y + k[6] * b.z +
+                              k[7] * b.w;
+                }
             }
-    #pragma unroll
-            for (int h = 0; h < kIdxHeads; ++h) {
-                const float4 a = *reinterpret_cast<const float4*>(&q[h * kIdxDim + c * 8]);
-                const float4 b = *reinterpret_cast<const float4*>(&q[h * kIdxDim + c * 8 + 4]);
-                acc[h] += k[0] * a.x + k[1] * a.y + k[2] * a.z + k[3] * a.w + k[4] * b.x + k[5] * b.y + k[6] * b.z +
-                          k[7] * b.w;
+        } else {
+            const uint8_t* row = ik + (size_t) j * (kIdxDim * 2);
+            for (int c = 0; c < kIdxDim / 8; ++c) {
+                float k[8];
+                const uint4 u = reinterpret_cast<const uint4*>(row)[c];
+                const __half2* hp = reinterpret_cast<const __half2*>(&u);
+        #pragma unroll
+                for (int i = 0; i < 4; ++i) {
+                    const float2 f = __half22float2(hp[i]);
+                    k[2 * i] = f.x;
+                    k[2 * i + 1] = f.y;
+                }
+        #pragma unroll
+                for (int h = 0; h < kIdxHeads; ++h) {
+                    const float4 a = *reinterpret_cast<const float4*>(&q[h * kIdxDim + c * 8]);
+                    const float4 b = *reinterpret_cast<const float4*>(&q[h * kIdxDim + c * 8 + 4]);
+                    acc[h] += k[0] * a.x + k[1] * a.y + k[2] * a.z + k[3] * a.w + k[4] * b.x + k[5] * b.y + k[6] * b.z +
+                              k[7] * b.w;
+                }
             }
         }
         float s = 0.f;
@@ -147,6 +164,27 @@ __device__ __forceinline__ void cp_wait() {
     asm volatile("cp.async.wait_group %0;\n" :: "n"(N) : "memory");
 }
 
+// Decode 4 packed E2M1 nibbles -> 4 exact signed int8 values (2 * E2M1 in [-12, +12]) via PRMT + LOP3.
+__device__ __forceinline__ uint32_t e2m1x4_to_s8x4(uint32_t w4) {
+    const uint32_t sel = w4 & 0x7777u;
+    const uint32_t pos = __byte_perm(0x03020100u, 0x0c080604u, sel);
+    const uint32_t neg = __byte_perm(0xfdfeff00u, 0xf4f8fafcu, sel);
+    const uint32_t msk = __byte_perm(0u, 0xffffffffu, (w4 >> 1) & 0x4444u);
+    return (pos & ~msk) | (neg & msk);
+}
+
+__device__ __forceinline__ void mma16832_s8_s32(int c[4], uint32_t a0, uint32_t a1, uint32_t a2, uint32_t a3,
+                                                uint32_t b0, uint32_t b1) {
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
+    asm volatile("mma.sync.aligned.m16n8k32.row.col.s32.s8.s8.s32 {%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%0,%1,%2,%3};\n"
+                 : "+r"(c[0]), "+r"(c[1]), "+r"(c[2]), "+r"(c[3])
+                 : "r"(a0), "r"(a1), "r"(a2), "r"(a3), "r"(b0), "r"(b1));
+#else
+    (void) c; (void) a0; (void) a1; (void) a2; (void) a3; (void) b0; (void) b1;
+#endif
+}
+
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 1000
 // c += A (16 heads x 64 dims, E2M1 + UE8M0 scale per 32) * B (64 dims x 8 keys, same format).
 // sfa / sfb carry the step's two UE8M0 scale bytes in bits [15:0].
 __device__ __forceinline__ void mma16864_mxfp4(float c[4], const uint32_t a[4], uint32_t b0, uint32_t b1,
@@ -159,9 +197,77 @@ __device__ __forceinline__ void mma16864_mxfp4(float c[4], const uint32_t a[4], 
         : "r"(a[0]), "r"(a[1]), "r"(a[2]), "r"(a[3]), "r"(b0), "r"(b1),
           "r"(sfa), "h"(kId), "h"(kId), "r"(sfb), "h"(kId), "h"(kId));
 }
+#endif
+
+// Score N tiles of 8 keys across all 128 dims (four K=32 UE8M0 groups). On sm_100+ calls native mma16864_mxfp4;
+// on sm_80..sm_99 hoists A's E2M1->FP16 PRMT decode and UE8M0 shuffles outside the N loop and runs exact
+// unscaled FP16 m16n8k16 MMAs followed by FP32 power-of-two scale folding (zero FP16 overflow/underflow).
+template <int N>
+__device__ __forceinline__ void score_mxfp4_tiles(float (&acc)[N][4], const uint32_t a0[4], const uint32_t a1[4],
+                                                  uint32_t sfa0, uint32_t sfa1, const uint32_t* Bcur, int n_base,
+                                                  int group, int tig) {
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 1000
+#pragma unroll
+    for (int n = 0; n < N; ++n) {
+        const uint32_t* br = Bcur + (n_base + n * 8 + group) * kIdxRowWords;
+        const uint32_t sfb = br[16];
+        const uint32_t b0 = br[tig];
+        const uint32_t b1 = br[4 + tig];
+        mma16864_mxfp4(acc[n], a0, b0, b1, sfa0, sfb & 0xffffu);
+        const uint32_t b2 = br[8 + tig];
+        const uint32_t b3 = br[12 + tig];
+        mma16864_mxfp4(acc[n], a1, b2, b3, sfa1, sfb >> 16);
+    }
+#elif defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 800
+    const uint32_t sfa0_r0 = __shfl_sync(0xffffffffu, sfa0, (group << 2) | 0);
+    const uint32_t sfa0_r1 = __shfl_sync(0xffffffffu, sfa0, (group << 2) | 1);
+    const uint32_t sfa1_r0 = __shfl_sync(0xffffffffu, sfa1, (group << 2) | 0);
+    const uint32_t sfa1_r1 = __shfl_sync(0xffffffffu, sfa1, (group << 2) | 1);
+    const uint32_t a_lo[4] = {a0[0], a0[2], a1[0], a1[2]};
+    const uint32_t a_hi[4] = {a0[1], a0[3], a1[1], a1[3]};
+    // Factor 0.25f accounts for scaling both A and B E2M1 codes by 2 into exact signed int8.
+    const float sa0_arr[4] = {0.25f * rows::ue8m0_value(sfa0_r0 & 0xffu), 0.25f * rows::ue8m0_value((sfa0_r0 >> 8) & 0xffu),
+                              0.25f * rows::ue8m0_value(sfa1_r0 & 0xffu), 0.25f * rows::ue8m0_value((sfa1_r0 >> 8) & 0xffu)};
+    const float sa1_arr[4] = {0.25f * rows::ue8m0_value(sfa0_r1 & 0xffu), 0.25f * rows::ue8m0_value((sfa0_r1 >> 8) & 0xffu),
+                              0.25f * rows::ue8m0_value(sfa1_r1 & 0xffu), 0.25f * rows::ue8m0_value((sfa1_r1 >> 8) & 0xffu)};
+    uint32_t sfb0[N], sfb1[N];
+#pragma unroll
+    for (int n = 0; n < N; ++n) {
+        const uint32_t sfb = Bcur[(n_base + n * 8 + group) * kIdxRowWords + 16];
+        sfb0[n] = __shfl_sync(0xffffffffu, sfb, tig * 8);
+        sfb1[n] = __shfl_sync(0xffffffffu, sfb, tig * 8 + 4);
+    }
+#pragma unroll
+    for (int s = 0; s < 4; ++s) {
+        const uint32_t ad0_lo = e2m1x4_to_s8x4(a_lo[s]);
+        const uint32_t ad0_hi = e2m1x4_to_s8x4(a_lo[s] >> 16);
+        const uint32_t ad1_lo = e2m1x4_to_s8x4(a_hi[s]);
+        const uint32_t ad1_hi = e2m1x4_to_s8x4(a_hi[s] >> 16);
+        const float sa0 = sa0_arr[s];
+        const float sa1 = sa1_arr[s];
+#pragma unroll
+        for (int n = 0; n < N; ++n) {
+            const uint32_t bw = Bcur[(n_base + n * 8 + group) * kIdxRowWords + s * 4 + tig];
+            const uint32_t bd_lo = e2m1x4_to_s8x4(bw);
+            const uint32_t bd_hi = e2m1x4_to_s8x4(bw >> 16);
+            const float sb0 = rows::ue8m0_value((sfb0[n] >> (s * 8)) & 0xffu);
+            const float sb1 = rows::ue8m0_value((sfb1[n] >> (s * 8)) & 0xffu);
+            int p[4] = {0, 0, 0, 0};
+            mma16832_s8_s32(p, ad0_lo, ad1_lo, ad0_hi, ad1_hi, bd_lo, bd_hi);
+            acc[n][0] = fmaf((float) p[0], sa0 * sb0, acc[n][0]);
+            acc[n][1] = fmaf((float) p[1], sa0 * sb1, acc[n][1]);
+            acc[n][2] = fmaf((float) p[2], sa1 * sb0, acc[n][2]);
+            acc[n][3] = fmaf((float) p[3], sa1 * sb1, acc[n][3]);
+        }
+    }
+#else
+    (void) acc; (void) a0; (void) a1; (void) sfa0; (void) sfa1; (void) Bcur; (void) n_base; (void) group; (void) tig;
+#endif
+}
 
 // Pack 8 scaled floats into 8 consecutive E2M1 nibbles (even index in the low nibble, matching cache_rows.cuh).
 __device__ __forceinline__ uint32_t pack_e2m1x8(float4 f0, float4 f1, float inv_s) {
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 1000
     uint32_t out;
     asm("{\n"
         ".reg .b8 b0, b1, b2, b3;\n"
@@ -175,6 +281,16 @@ __device__ __forceinline__ uint32_t pack_e2m1x8(float4 f0, float4 f1, float inv_
         : "f"(f0.x * inv_s), "f"(f0.y * inv_s), "f"(f0.z * inv_s), "f"(f0.w * inv_s),
           "f"(f1.x * inv_s), "f"(f1.y * inv_s), "f"(f1.z * inv_s), "f"(f1.w * inv_s));
     return out;
+#else
+    return rows::e2m1_code(f0.x * inv_s)
+         | (rows::e2m1_code(f0.y * inv_s) << 4)
+         | (rows::e2m1_code(f0.z * inv_s) << 8)
+         | (rows::e2m1_code(f0.w * inv_s) << 12)
+         | (rows::e2m1_code(f1.x * inv_s) << 16)
+         | (rows::e2m1_code(f1.y * inv_s) << 20)
+         | (rows::e2m1_code(f1.z * inv_s) << 24)
+         | (rows::e2m1_code(f1.w * inv_s) << 28);
+#endif
 }
 
 // Pack one 32-dim group of a pre-rounded query head across the 4 consecutive lanes `tig = 0..3` of `group = lane >> 2`.
@@ -224,7 +340,7 @@ __device__ __forceinline__ void load_q_mxfp4(const float* iq, int tok_idx, int h
 }
 
 template <int kTok>
-__global__ void __launch_bounds__(kTok * 64, kTok == 2 ? 6 : kTok == 4 ? 4 : 2)
+__global__ void __launch_bounds__(kTok * 64, BASALT_CUDA_CC >= 100 ? (kTok == 2 ? 6 : kTok == 4 ? 4 : 2) : (kTok == 2 ? 4 : kTok == 4 ? 2 : 1))
 idx_score_tc_kernel(const float* __restrict__ iq, const float* __restrict__ iw,
                     const int32_t* __restrict__ pos, int n_tokens,
                     const uint8_t* __restrict__ ik, int n_comp, int ratio,
@@ -292,17 +408,7 @@ idx_score_tc_kernel(const float* __restrict__ iq, const float* __restrict__ iw,
             for (int n = 0; n < 8; ++n) acc[n][0] = acc[n][1] = acc[n][2] = acc[n][3] = 0.f;
 
             const uint32_t* Bcur = Bs + cur * (kTcRows * kIdxRowWords);
-#pragma unroll
-            for (int n = 0; n < 8; ++n) {
-                const uint32_t* br = Bcur + (n * 8 + group) * kIdxRowWords;
-                const uint32_t sfb = br[16];
-                const uint32_t b0 = br[tig];
-                const uint32_t b1 = br[4 + tig];
-                mma16864_mxfp4(acc[n], a0, b0, b1, sfa0, sfb & 0xffffu);
-                const uint32_t b2 = br[8 + tig];
-                const uint32_t b3 = br[12 + tig];
-                mma16864_mxfp4(acc[n], a1, b2, b3, sfa1, sfb >> 16);
-            }
+            score_mxfp4_tiles<8>(acc, a0, a1, sfa0, sfa1, Bcur, 0, group, tig);
 
             // In-register ReLU * w_scaled reduction across the 16 heads owned by this warp.
 #pragma unroll
@@ -422,17 +528,7 @@ __global__ void __launch_bounds__(kL2Threads, 6) idx_score_l2_tc_kernel(
 
         const int n_base = n_half * 32;
         const uint32_t* Bcur = Bs + cur * (kTcRows * kIdxRowWords);
-#pragma unroll
-        for (int n = 0; n < 4; ++n) {
-            const uint32_t* br = Bcur + (n_base + n * 8 + group) * kIdxRowWords;
-            const uint32_t sfb = br[16];
-            const uint32_t b0 = br[tig];
-            const uint32_t b1 = br[4 + tig];
-            mma16864_mxfp4(acc[n], a0, b0, b1, sfa0, sfb & 0xffffu);
-            const uint32_t b2 = br[8 + tig];
-            const uint32_t b3 = br[12 + tig];
-            mma16864_mxfp4(acc[n], a1, b2, b3, sfa1, sfb >> 16);
-        }
+        score_mxfp4_tiles<4>(acc, a0, a1, sfa0, sfa1, Bcur, n_base, group, tig);
 
         float s_even[4], s_odd[4];
 #pragma unroll

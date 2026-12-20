@@ -68,6 +68,8 @@ inline __m256i kq_acc_i16(const __m256i acc, const __m256i p16, const __m256i sc
 inline __m256 mul_sum_us8_pairs_float(const __m256i ax, const __m256i sy) {
 #if BASALT_KQ_AVX2_VNNI
     return _mm256_cvtepi32_ps(_mm256_dpbusd_avx_epi32(_mm256_setzero_si256(), ax, sy));
+#elif defined(__AVX512VNNI__) && defined(__AVX512VL__)
+    return _mm256_cvtepi32_ps(_mm256_dpbusd_epi32(_mm256_setzero_si256(), ax, sy));
 #else
     const __m256i ones = _mm256_set1_epi16(1);
     return _mm256_cvtepi32_ps(_mm256_madd_epi16(ones, _mm256_maddubs_epi16(ax, sy)));

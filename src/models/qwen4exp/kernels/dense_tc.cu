@@ -129,8 +129,13 @@ void launch_tile(const void* w, const void* x, float* y, int n_in, int n_out, in
 // card takes the main card's path (the two paths round differently)
 template<int TYPE>
 bool one_ok(const void* w, int n_in, int n_out) {
+#if BASALT_CUDA_CC < 90
+    (void) w; (void) n_in; (void) n_out; return false;
+#else
+
     return ((uintptr_t) w & 15) == 0 && (n_in / 256) * Fmt<TYPE>::SB % 16 == 0 &&
            (n_out + 15) / 16 <= basalt::core::plan_sms() && one_smem_bytes<TYPE, 24>(n_in) <= 99 * 1024;
+#endif
 }
 
 template<int TYPE, int NW>
@@ -163,7 +168,9 @@ void launch_one(const void* w, const void* x, float* y, int n_in, int n_out, int
 template<int TYPE>
 DenseTcLayout layout_of(const void* w, int n_in, int n_out) {
     if (one_ok<TYPE>(w, n_in, n_out)) return DenseTcLayout::one;
+#if BASALT_CUDA_CC >= 90
     if (((uintptr_t) w & 15) == 0 && 2 * 16 * (n_in / 256) * Fmt<TYPE>::SB <= 90 * 1024) return DenseTcLayout::tile;
+#endif
     return n_in % 1024 == 0 && (n_out + 15) / 16 < sm_count() ? DenseTcLayout::split2 : DenseTcLayout::split1;
 }
 
@@ -222,8 +229,13 @@ void launch_wide(PairMat m0, PairMat m1, const void* x, int n_in, int ncols, cud
 bool two_ctas(int pb, int n_in) { return 2 * (128 + pb + 16 * (n_in + 16) + 1024) <= 100 * 1024; }
 // the int8-row form takes the wide launch past kMaxCols columns where its tile fits in shared memory
 bool wide_ok(int type, const void* w, const void* x, int n_in) {
+#if BASALT_CUDA_CC < 90
+    (void) type; (void) w; (void) x; (void) n_in;
+    return false;
+#else
     return type == kNativeI8Row && n_in % 512 == 0 && 128 + 24 * 1024 + 16 * (n_in + 16) <= 99 * 1024 && ((uintptr_t) w & 15) == 0 &&
            ((uintptr_t) x & 3) == 0;
+#endif
 }
 // one matrix: the tree of the layout launch<kNativeI8Row> picks for the shape
 void launch_wide_one(const void* w, const void* x, float* y, int n_in, int n_out, int ncols, cudaStream_t s) {
@@ -241,13 +253,23 @@ void launch_wide_one(const void* w, const void* x, float* y, int n_in, int n_out
 #ifndef FZ_DEV_ONLY   // host side: another translation unit (the mid chain) takes only the device code
 
 bool dense_tc_supported(int t, int n_in) noexcept {
+#if BASALT_CUDA_CC < 80
+    (void) t; (void) n_in;
+    return false;
+#else
     return n_in > 0 && n_in % 512 == 0 &&
            (t == 12 || t == 13 || t == 14 || t == 23 || t == 21 || t == 11 || t == 42 || t == 8 || t == kNativeI8Row);
+#endif
 }
 
 bool dense_tc_supported(int t, int n_in, int n_out, const void* w) noexcept {
+#if BASALT_CUDA_CC < 80
+    (void) t; (void) n_in; (void) n_out; (void) w;
+    return false;
+#else
     if (w == nullptr || n_out < 1 || ((uintptr_t) w & 3) != 0) return false;
     return dense_tc_supported(t, n_in);
+#endif
 }
 
 bool dense_tc_type_on(int t) noexcept {
@@ -298,11 +320,14 @@ static void dense_tc_tile(int type, const void* w, const void* x, float* y, int 
 // A window of more columns than one mma takes runs in tiles of kMaxCols columns, each column its own dots (the weights
 // come from L2 after the first tile): a column's bits do not depend on its tile.
 void dense_tc(int type, const void* w, const void* x, float* y, int n_in, int n_out, int ncols, void* stream) {
+#if BASALT_CUDA_CC >= 90
     // int8-row weights: every window width in dense_sk's tiles, so a row's bits do not depend on the window it is in
     if (type == kNativeI8Row && dense_sk_supported(n_in, ncols, n_out, 0, w, nullptr, x)) {
         dense_sk(w, y, n_out, nullptr, nullptr, 0, x, n_in, ncols, stream);
         return;
     }
+#endif
+#if BASALT_CUDA_CC >= 80
     if (type == 8 && ncols > kMaxCols && dense_sk_q8_supported(n_in, ncols, n_out, 0, w, nullptr, x)) {
         const DenseTcLayout lay = layout_of<8>(w, n_in, n_out);
         if (lay != DenseTcLayout::one || ncols > 16) {
@@ -310,6 +335,7 @@ void dense_tc(int type, const void* w, const void* x, float* y, int n_in, int n_
             return;
         }
     }
+#endif
     if (ncols > kMaxCols && wide_ok(type, w, x, n_in) && dense_tc_supported(type, n_in, n_out, w)) {
         launch_wide_one(w, x, y, n_in, n_out, ncols, (cudaStream_t) stream);
         const cudaError_t e = cudaGetLastError();
@@ -326,12 +352,17 @@ void dense_tc(int type, const void* w, const void* x, float* y, int n_in, int n_
 }
 
 bool dense_tc_pair_supported(int t0, int t1, int n_in) noexcept {
+#if BASALT_CUDA_CC < 80
+    (void) t0; (void) t1; (void) n_in;
+    return false;
+#else
     auto ok = [&](int t) {
         return t == 12 || t == 13 || t == 14 || t == 21 || t == 23 || t == 11 || t == 42 || t == 8 || t == kNativeI8Row;
     };
     if (!ok(t0) || !ok(t1) || n_in <= 0 || n_in % 512 != 0) return false;
     const int tb = 16 * (n_in / 256) * std::max(sb_bytes_lq(t0), sb_bytes_lq(t1));
     return 128 + 8 * 16 * kMaxCols * 4 + 2048 + 2 * tb <= 99 * 1024;
+#endif
 }
 
 static void dense_tc_pair_tile(int t0, const void* w0, float* y0, int n_out0, int t1, const void* w1, float* y1, int n_out1,
@@ -384,10 +415,18 @@ static void dense_tc_pair_tile(int t0, const void* w0, float* y0, int n_out0, in
 
 void dense_tc_pair(int t0, const void* w0, float* y0, int n_out0, int t1, const void* w1, float* y1, int n_out1,
                    const void* x_q8_1, int n_in, int ncols, void* stream) {
+#if BASALT_CUDA_CC >= 90
     if (t0 == kNativeI8Row && t1 == kNativeI8Row && dense_sk_supported(n_in, ncols, n_out0, n_out1, w0, w1, x_q8_1)) {
         dense_sk(w0, y0, n_out0, w1, y1, n_out1, x_q8_1, n_in, ncols, stream);
         return;
     }
+#elif BASALT_CUDA_CC >= 80
+    if (t0 == kNativeI8Row && t1 == kNativeI8Row && ncols > kMaxCols &&
+        dense_sk_supported(n_in, ncols, n_out0, n_out1, w0, w1, x_q8_1)) {
+        dense_sk(w0, y0, n_out0, w1, y1, n_out1, x_q8_1, n_in, ncols, stream);
+        return;
+    }
+#endif
     if (t0 == 8 && t1 == 8 && ncols > kMaxCols && dense_sk_q8_supported(n_in, ncols, n_out0, n_out1, w0, w1, x_q8_1)) {
         dense_sk_q8(DenseTcLayout::tile, w0, y0, n_out0, w1, y1, n_out1, x_q8_1, n_in, ncols, stream);
         return;

@@ -15,6 +15,7 @@ namespace basalt::kernels {
 namespace {
 // ---------------------------------------------------------------- primitives
 __device__ __forceinline__ unsigned smem_u32(const void* p) { return (unsigned) __cvta_generic_to_shared(p); }
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 900
 __device__ __forceinline__ void mbar_init(uint64_t* bar, unsigned count) {
     asm volatile("mbarrier.init.shared::cta.b64 [%0], %1;" ::"r"(smem_u32(bar)), "r"(count) : "memory");
     asm volatile("fence.mbarrier_init.release.cluster;" ::: "memory");
@@ -59,6 +60,17 @@ __device__ __forceinline__ void prefetch_l2(const void* p, size_t bytes) {   // 
         asm volatile("cp.async.bulk.prefetch.L2.global [%0], %1;" ::"l"(c + o), "r"(sz) : "memory");
     }
 }
+#else
+__device__ __forceinline__ void mbar_init(uint64_t*, unsigned) {}
+__device__ __forceinline__ void mbar_expect_tx(uint64_t*, unsigned) {}
+__device__ __forceinline__ void mbar_wait(uint64_t*, unsigned) {}
+__device__ __forceinline__ void mbar_arrive(uint64_t*) {}
+__device__ __forceinline__ void bulk_g2s(void*, const void*, unsigned, uint64_t*) {}
+__device__ __forceinline__ void tma_2d(void*, const CUtensorMap*, int, int, uint64_t*) {}
+__device__ __forceinline__ void tma_3d(void*, const CUtensorMap*, int, int, int, uint64_t*) {}
+__device__ __forceinline__ void tma_4d(void*, const CUtensorMap*, int, int, int, int, uint64_t*) {}
+__device__ __forceinline__ void prefetch_l2(const void*, size_t) {}
+#endif
 // DBG: the bench's phase times (a separate instantiation of the kernel); otherwise no code at all
 template <bool DBG>
 __device__ __forceinline__ void stamp(unsigned long long* dbg, int b, int i, int tid) {

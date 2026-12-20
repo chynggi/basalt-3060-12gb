@@ -156,6 +156,15 @@ bool NativeDense::load(const std::vector<std::string>& shards, WeightTable& tabl
         const long l = std::strtol(name.c_str() + 4, nullptr, 10);
         return l < layer_lo || l >= layer_hi;
     };
+    // a blk.<l>. tensor of a layer the table has none of: a next-n drafter block a llama.cpp GGUF keeps after the
+    // main stack, not a main-stack projection
+    std::set<long> table_layers;
+    for (const auto& kv : table.table_)
+        if (kv.first.rfind("blk.", 0) == 0) table_layers.insert(std::strtol(kv.first.c_str() + 4, nullptr, 10));
+    auto drafter = [&](const std::string& name) {
+        if (table_layers.empty() || name.rfind("blk.", 0) != 0) return false;
+        return table_layers.count(std::strtol(name.c_str() + 4, nullptr, 10)) == 0;
+    };
     if (scratch_ || !weights_.empty()) { err = "native dense: already loaded"; return false; }
     if (shards.empty()) { err = "native dense: at least one GGUF shard is required"; return false; }
     try {
@@ -248,7 +257,7 @@ bool NativeDense::load(const std::vector<std::string>& shards, WeightTable& tabl
                 }
             }
             for (const auto& tensor : gguf.tensors()) {
-                if (!eligible(tensor, include_ple_key) || outside(tensor.name) || g_elsewhere.count(tensor.name)) continue;
+                if (!eligible(tensor, include_ple_key) || outside(tensor.name) || drafter(tensor.name) || g_elsewhere.count(tensor.name)) continue;
                 if (!in_range(tensor.name) && tensor.name.find("ple") == std::string::npos) continue;
                 if (!seen.insert(tensor.name).second) {
                     err = "native dense: duplicate tensor " + tensor.name; return false;
@@ -298,8 +307,7 @@ bool NativeDense::load(const std::vector<std::string>& shards, WeightTable& tabl
                 pending.push_back(Pending{&ref, (int) tensor.type, bytes, where, std::move(own)});
             }
         }
-        if (pending.empty() && !g_elsewhere.empty()) return true;   // every matrix has its int8 copy
-        if (pending.empty()) { err = "native dense: no supported GDN/QSA matrices in supplied shards"; return false; }
+        if (pending.empty()) return true;   // all GDN/QSA dense projections are already loaded as BF16 or int8
         if (into == nullptr) {
             Loader loader;
             std::string upload_err;

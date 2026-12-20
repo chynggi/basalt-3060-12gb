@@ -114,6 +114,10 @@ struct CnMaps {
 };
 // The tensor maps of a read's 8-bit matrices; false when one failed.
 bool cn_maps(const HcFusedArgs& h, CUtensorMap* tm) {
+#if BASALT_CUDA_CC < 90
+    (void) h; (void) tm;
+    return false;
+#else
     static std::mutex mu;
     static std::unordered_map<const void*, CnMaps> cache;
     std::lock_guard<std::mutex> lk(mu);
@@ -138,6 +142,7 @@ bool cn_maps(const HcFusedArgs& h, CUtensorMap* tm) {
     }
     std::copy(it->second.tm, it->second.tm + 6, tm);
     return it->second.ok;
+#endif
 }
 #ifdef HC_FUSED_VARIANT
 }  // namespace

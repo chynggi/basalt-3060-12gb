@@ -268,6 +268,10 @@ std::optional<int> store_flag(const model::FlagRow& row, const model::FlagValue&
         break;
     }
     case Flag::expert_profile: o.expert_profile = text; break;
+    case Flag::hanja_mask: o.hanja_mask = text; break;
+    case Flag::hanja_penalty: o.hanja_penalty = (float) std::atof(text.c_str()); break;
+    case Flag::hanja_think_start: o.hanja_think_start = (int32_t) v.number; break;
+    case Flag::hanja_think_end: o.hanja_think_end = (int32_t) v.number; break;
     case Flag::resident_budget_gib: {
         const char* raw = args.next(row.name);
         char* end = nullptr;

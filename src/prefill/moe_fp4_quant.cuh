@@ -12,6 +12,30 @@
 
 namespace basalt::prefill::fp4 {
 namespace {
+__device__ __forceinline__ unsigned short cvt_e2m1x2_f32(float v0, float v1) {
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 1000
+    unsigned short p;
+    asm("{ .reg .b8 t; cvt.rn.satfinite.e2m1x2.f32 t, %2, %1; cvt.u16.u8 %0, t; }"
+        : "=h"(p) : "f"(v0), "f"(v1));
+    return p;
+#else
+    auto q1 = [](float x) -> unsigned {
+        const unsigned s = x < 0.0f ? 8u : 0u;
+        const float a = fabsf(x);
+        unsigned c;
+        if (a <= 0.25f) c = 0u;
+        else if (a < 0.75f) c = 1u;
+        else if (a <= 1.25f) c = 2u;
+        else if (a < 1.75f) c = 3u;
+        else if (a <= 2.5f) c = 4u;
+        else if (a < 3.5f) c = 5u;
+        else if (a <= 5.0f) c = 6u;
+        else c = 7u;
+        return s | c;
+    };
+    return (unsigned short) (q1(v0) | (q1(v1) << 4));
+#endif
+}
 // ------------------------------------------------------------------------------------------ planning
 
 __global__ void plan_kernel(const int32_t* __restrict__ bounds, int n, int32_t* __restrict__ tile_off) {
@@ -80,8 +104,7 @@ __device__ __forceinline__ void e2m1_block(const float* x, float inv, uint32_t* 
 #pragma unroll
     for (int j = 0; j < 8; ++j) {
         unsigned short c;
-        asm("{ .reg .b8 t; cvt.rn.satfinite.e2m1x2.f32 t, %2, %1; cvt.u16.u8 %0, t; }"
-            : "=h"(c) : "f"(x[j] * inv), "f"(x[j + 8] * inv));
+        c = cvt_e2m1x2_f32(x[j] * inv, x[j + 8] * inv);
         w[j >> 2] |= (uint32_t) (c & 0xff) << (8 * (j & 3));
     }
 }
@@ -212,8 +235,7 @@ __global__ void quantize_kernel(const XT* __restrict__ x, const int32_t* __restr
 #pragma unroll
             for (int j = 0; j < 8; ++j) {
                 unsigned short c;
-                asm("{ .reg .b8 t; cvt.rn.satfinite.e2m1x2.f32 t, %2, %1; cvt.u16.u8 %0, t; }"
-                    : "=h"(c) : "f"(v[j]), "f"(v[j + 8]));
+                c = cvt_e2m1x2_f32(v[j], v[j + 8]);
                 w[j >> 2] |= (uint32_t) (c & 0xff) << (8 * (j & 3));
             }
         }

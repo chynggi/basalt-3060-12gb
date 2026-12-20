@@ -816,6 +816,10 @@ def build_parser() -> argparse.ArgumentParser:
                                  allow_abbrev=False)
     for key, entry in SERVER_FLAGS.items():
         ap.add_argument(f"--{key}", **parser_arguments(key, entry))
+    ap.add_argument("--hanja-filter", action="store_true",
+                    help="apply a soft GPU logit penalty to multi-char Hanja and Japanese kana tokens after </think>")
+    ap.add_argument("--hanja-penalty", type=float, default=5.0,
+                    help="soft logit penalty magnitude for --hanja-filter (default 5.0)")
     return ap
 
 

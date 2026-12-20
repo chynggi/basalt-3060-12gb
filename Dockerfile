@@ -31,18 +31,21 @@
 #            Writable by uid 1000.
 #   /models  the .basalt model files, read-only
 
-ARG CUDA_TAG=13.4.3
+ARG CUDA_TAG=13.0.3
+ARG CUDA_ARCH=86
 
 # ------------------------------------------------------------------ build stage
 FROM nvcr.io/nvidia/cuda:${CUDA_TAG}-devel-ubuntu24.04 AS builder
 
+ARG CUDA_ARCH
+ENV DEBIAN_FRONTEND=noninteractive
 # Models built into the image (cmake -DBASALT_MODELS): "all" builds every model; a semicolon list of
 # architecture ids from BASALT_BUILTIN_MODELS (see cmake/models.cmake) builds only those, for hosts that serve a subset.
 ARG BASALT_MODELS=all
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-        ca-certificates cmake git python3 \
+        ca-certificates cmake ninja-build g++ git python3 \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /opt/basalt
@@ -50,7 +53,7 @@ COPY . /opt/basalt/
 
 # The build makes .venv with uv (cmake/python_env.cmake) on the image's /usr/bin/python3, which the final stage has at the
 # same path: never on a Python uv would download into the builder's home, which the final stage does not copy.
-RUN cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBASALT_MODELS="${BASALT_MODELS}" \
+RUN cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CUDA_ARCHITECTURES=${CUDA_ARCH} -DBASALT_MODELS="${BASALT_MODELS}" \
     && UV_PYTHON=/usr/bin/python3 UV_PYTHON_PREFERENCE=only-system UV_PYTHON_DOWNLOADS=never \
        cmake --build build -j"$(nproc)"
 
@@ -62,7 +65,7 @@ FROM nvcr.io/nvidia/cuda:${CUDA_TAG}-runtime-ubuntu24.04
 # the FFmpeg libraries are loaded at run time for video input.
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
-        ca-certificates libavcodec60 libavformat60 libavutil58 libswscale7 python3 \
+        ca-certificates curl libavcodec60 libavformat60 libavutil58 libswscale7 python3 \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /opt/basalt

@@ -172,7 +172,7 @@ __device__ __forceinline__ void load_stage(int stage, int kt, uint8_t* smem, con
 // TWO (FLAT only): the activations are two terms a row (quantize's TWO planes: 2 * w_cols values), each weight k-tile
 // used for both.
 template <bool GATHER, bool SWIGLU, bool FLAT = false, bool TWO = false>
-__global__ __launch_bounds__(kThreads, 1) void gemm_kernel(const GemmArgs a) {
+__global__ __launch_bounds__(kThreads, (BASALT_CUDA_CC < 90 && !TWO) ? 2 : 1) void gemm_kernel(const GemmArgs a) {
     constexpr int TM = TWO ? 2 : 1, NS = stages<TM>();
     extern __shared__ __align__(1024) uint8_t smem[];
     __shared__ int32_t tok_s[kBlockTiles * kTileTokens];
@@ -276,10 +276,7 @@ __global__ __launch_bounds__(kThreads, 1) void gemm_kernel(const GemmArgs a) {
                                 smem_addr(as + row * 64 + swz(row, s * 32 + a_col)));
                     asc[mt] = *(const uint32_t*) (as + kACodeBytes + (mt * 16 + sfa_row) * 8 + 4 * s);
                 }
-#pragma unroll
-                for (int mt = 0; mt < 4; ++mt)
-#pragma unroll
-                    for (int r = 0; r < 4; ++r) mma_fp4(acc[mt][r], af[mt], b0[r], b1[r], asc[mt], sb[r]);
+                mma_fp4_tile<4>(acc, af, b0, b1, asc, sb);
             }
         }
     }
@@ -455,7 +452,11 @@ __global__ __launch_bounds__(kThreads, 1) void gemm_kernel_256(const GemmArgs a)
             const int stage = kt & 1;
             const uint8_t* as0 = smem + stage * 2 * kBlockTiles * kAStage + warp_m * kAStage;
             const uint8_t* bs = smem + 2 * 2 * kBlockTiles * kAStage + stage * kBStage256;
+#if BASALT_CUDA_CC >= 90
 #pragma unroll
+#else
+#pragma unroll 1
+#endif
             for (int s = 0; s < 2; ++s) {
                 if (s == 1 && kt == nkt - 1 && (a.w_cols & (kKTile - 1))) break;   // a half last k-tile
                 unsigned b0[8], b1[8], sb[8];
@@ -480,10 +481,7 @@ __global__ __launch_bounds__(kThreads, 1) void gemm_kernel_256(const GemmArgs a)
                                     smem_addr(as + row * 64 + swz(row, s * 32 + a_col)));
                         asc[mt] = *(const uint32_t*) (as + kACodeBytes + (mt * 16 + sfa_row) * 8 + 4 * s);
                     }
-#pragma unroll
-                    for (int mt = 0; mt < 4; ++mt)
-#pragma unroll
-                        for (int r = 0; r < 8; ++r) mma_fp4(acc[mt][r], af[mt], b0[r], b1[r], asc[mt], sb[r]);
+                    mma_fp4_tile<8>(acc, af, b0, b1, asc, sb);
                 }
             }
         }
