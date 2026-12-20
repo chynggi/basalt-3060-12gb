@@ -42,9 +42,11 @@ int SessionRuntime::init_before_input() {
             conversations->set_spill(true);
             const auto st = disk.stats();
             basalt::log::info("basalt serve", "conversation cache on disk: %s, %zu conversations of this model "
-                              "(%.2f GiB), budget %lld MiB, at most %lld MiB of RAM on their way to it, indexed in "
-                              "%.0f ms", o.conversation_cache_dir.c_str(), st.files, (double) st.bytes / 1073741824.0,
+                              "(%.2f GiB), budget %lld MiB, at most %lld MiB of RAM on their way to it, parks %s, "
+                              "indexed in %.0f ms", o.conversation_cache_dir.c_str(), st.files,
+                              (double) st.bytes / 1073741824.0,
                               (long long) o.conversation_cache_disk_mib, (long long) o.conversation_cache_disk_queue_mib,
+                              park_mode_text(),
                               std::chrono::duration<double, std::milli>(Clock::now() - t0).count());
         }
     }
@@ -106,29 +108,10 @@ int SessionRuntime::init_after_input() {
             basalt::log::error("basalt serve", "%s", r.message.c_str());
             return 1;
         }
-    if (!o.hanja_mask.empty() && o.hanja_penalty > 0.0f && n_vocab > 0) {
-        std::ifstream mf(o.hanja_mask, std::ios::binary);
-        std::vector<uint8_t> raw((size_t) n_vocab, 0);
-        if (!mf || !mf.read(reinterpret_cast<char*>(raw.data()), n_vocab)) {
-            basalt::log::error("basalt serve", "hanja filter: failed to read %s (expected %lld bytes)",
-                               o.hanja_mask.c_str(), (long long) n_vocab);
-        } else {
-            std::vector<float> hbias((size_t) n_vocab, 0.0f);
-            size_t cnt = 0;
-            for (int64_t i = 0; i < n_vocab; ++i)
-                if (raw[(size_t) i]) { hbias[(size_t) i] = -o.hanja_penalty; ++cnt; }
-            for (auto& s : sessions_) {
-                if (const basalt::model::Result hr = s->set_hanja_bias(hbias.data()); !hr.ok())
-                    basalt::log::error("basalt serve", "hanja filter: %s", hr.message.c_str());
-            }
-            basalt::log::info("basalt serve", "hanja filter: %zu penalized tokens, penalty=-%.2f, think_start=%d, think_end=%d",
-                              cnt, o.hanja_penalty, (int) o.hanja_think_start, (int) o.hanja_think_end);
-        }
-    }
     note_free_vram();
     start_guard();
-    // whether the in-engine encoder reads video: FFmpeg found, for a model that reads the shared patches
-    if (o.vision_in_engine && sessions_[0]->reads_patches()) std::printf("%s\n", basalt::vision::video_line().c_str());
+    // whether the in-engine encoder reads video: FFmpeg found, for a model that reads the shared patches or its own
+    if (o.vision_in_engine && (sessions_[0]->reads_patches() || sessions_[0]->reads_video())) std::printf("%s\n", basalt::vision::video_line().c_str());
     std::printf("INFO %s%s\n", (identity_words() + sessions_[0]->info_words()).c_str(),
                 sessions_[0]->prefill_yieldable() ? " prefill_yield_media=1 media_cache=1" : " media_cache=1");
     kv_ceiling_note();

@@ -1,3 +1,4 @@
+#include <cuda_fp8.h>
 // src/models/mistral5/kernels/w4bf16.cu - MXFP4 x BF16 Tensor Core grouped GEMM for Ampere/Ada (sm_86/sm_89) prefill,
 // with coalesced MXFP4 staging, register-direct E2M1->BF16 MMA unpack, fused capped squared-ReLU -> BF16 epilogue,
 // and coalesced FP32 scatter for the down pass.
@@ -346,6 +347,83 @@ void w4bf16_gemm(const W4Bf16Args& a, void* stream) {
         else                      w4bf16_gemm_kernel<false, false, false><<<grid, kThreads, 0, st>>>(a);
     }
     check_w4("gemm");
+}
+
+
+namespace {
+__global__ void mxfp8_to_bf16_k(const uint8_t* __restrict__ src, uint16_t* __restrict__ dst, int64_t total_blocks) {
+    const int64_t blk = ((int64_t) blockIdx.x * blockDim.x + threadIdx.x) >> 5;
+    if (blk >= total_blocks) return;
+    const int lane = threadIdx.x & 31;
+    const uint8_t* bp = src + blk * 132;
+    const uint8_t e = bp[lane >> 3];
+    const float sc = (e == 0u || e == 0xffu) ? 0.0f : __uint_as_float((uint32_t) e << 23);
+    const uint8_t* qp = bp + 4 + lane * 4;
+    const uint32_t w = (uint32_t) qp[0] | ((uint32_t) qp[1] << 8) | ((uint32_t) qp[2] << 16) | ((uint32_t) qp[3] << 24);
+    const __half2_raw h0 = __nv_cvt_fp8x2_to_halfraw2((__nv_fp8x2_storage_t) (w & 0xFFFFu), __NV_E4M3);
+    const __half2_raw h1 = __nv_cvt_fp8x2_to_halfraw2((__nv_fp8x2_storage_t) (w >> 16), __NV_E4M3);
+    const float2 f0 = __half22float2(*reinterpret_cast<const __half2*>(&h0));
+    const float2 f1 = __half22float2(*reinterpret_cast<const __half2*>(&h1));
+    const __nv_bfloat162 b0 = __floats2bfloat162_rn(f0.x * sc, f0.y * sc);
+    const __nv_bfloat162 b1 = __floats2bfloat162_rn(f1.x * sc, f1.y * sc);
+    uint2 out_v;
+    out_v.x = *reinterpret_cast<const uint32_t*>(&b0);
+    out_v.y = *reinterpret_cast<const uint32_t*>(&b1);
+    *reinterpret_cast<uint2*>(dst + blk * 128 + lane * 4) = out_v;
+}
+
+__global__ void mxfp8_planes_to_bf16_k(const uint8_t* __restrict__ codes, const uint8_t* __restrict__ scales,
+                                       uint16_t* __restrict__ dst, int64_t total_blocks32) {
+    const int64_t idx = (int64_t) blockIdx.x * blockDim.x + threadIdx.x;
+    const int64_t blk = idx >> 3;   // 8 threads per 32-value block (4 values each)
+    if (blk >= total_blocks32) return;
+    const int lane = (int) (idx & 7);
+    const uint8_t e = scales[blk];
+    const float sc = (e == 0u || e == 0xffu) ? 0.0f : __uint_as_float((uint32_t) e << 23);
+    const uint32_t w = *reinterpret_cast<const uint32_t*>(codes + blk * 32 + lane * 4);
+    const __half2_raw h0 = __nv_cvt_fp8x2_to_halfraw2((__nv_fp8x2_storage_t) (w & 0xFFFFu), __NV_E4M3);
+    const __half2_raw h1 = __nv_cvt_fp8x2_to_halfraw2((__nv_fp8x2_storage_t) (w >> 16), __NV_E4M3);
+    const float2 f0 = __half22float2(*reinterpret_cast<const __half2*>(&h0));
+    const float2 f1 = __half22float2(*reinterpret_cast<const __half2*>(&h1));
+    const __nv_bfloat162 b0 = __floats2bfloat162_rn(f0.x * sc, f0.y * sc);
+    const __nv_bfloat162 b1 = __floats2bfloat162_rn(f1.x * sc, f1.y * sc);
+    uint2 out_v;
+    out_v.x = *reinterpret_cast<const uint32_t*>(&b0);
+    out_v.y = *reinterpret_cast<const uint32_t*>(&b1);
+    *reinterpret_cast<uint2*>(dst + blk * 32 + lane * 4) = out_v;
+}
+
+__global__ void relu2_to_bf16_k(const float* __restrict__ x, uint16_t* __restrict__ y, int64_t n, float cap) {
+    const int64_t i = (int64_t) blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n) return;
+    const float v = fmaxf(cap * tanhf(x[i] / cap), 0.0f);
+    const __nv_bfloat16 b = __float2bfloat16_rn(v * v);
+    y[i] = *reinterpret_cast<const uint16_t*>(&b);
+}
+}  // namespace
+
+void mxfp8_to_bf16(const uint8_t* src, uint16_t* dst, int64_t rows, int64_t K, void* stream) {
+    const int64_t total_blocks = rows * (K >> 7);
+    if (total_blocks <= 0) return;
+    constexpr int kWarpsPerBlock = 8;
+    const int grid = (int) ((total_blocks + kWarpsPerBlock - 1) / kWarpsPerBlock);
+    mxfp8_to_bf16_k<<<grid, kWarpsPerBlock * 32, 0, (cudaStream_t) stream>>>(src, dst, total_blocks);
+}
+
+void mxfp8_planes_to_bf16(const void* planes, uint16_t* dst, int64_t rows, int64_t K, void* stream) {
+    const int64_t total_blocks32 = (rows * K) >> 5;
+    if (total_blocks32 <= 0) return;
+    const auto* base = static_cast<const uint8_t*>(planes);
+    const size_t sc_off = ((size_t) rows * (size_t) K + 15) & ~(size_t) 15;
+    const int64_t threads = total_blocks32 * 8;
+    const int grid = (int) ((threads + 255) / 256);
+    mxfp8_planes_to_bf16_k<<<grid, 256, 0, (cudaStream_t) stream>>>(base, base + sc_off, dst, total_blocks32);
+}
+
+void relu2_to_bf16(const float* x, uint16_t* y, int64_t n, float cap, void* stream) {
+    if (n <= 0) return;
+    const int grid = (int) ((n + 255) / 256);
+    relu2_to_bf16_k<<<grid, 256, 0, (cudaStream_t) stream>>>(x, y, n, cap);
 }
 
 }  // namespace basalt::models::mistral5

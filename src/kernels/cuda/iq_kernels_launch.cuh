@@ -59,9 +59,30 @@ constexpr bool g_gu_stage = false;
 // the grid formats' gate/up rows two a warp (native_gu2_kernel), and the SwiGLU pass inside the down kernel
 // (native_down2_kernel); native_grouped_set_gu2 sets it for tests.  The same bits.
 int g_gu2 = 2;
+// This thread's grouped calls may launch SwiGLU/down as programmatic dependents (see native_grouped_set_dependents)
+inline thread_local bool t_dependents = true;
 // the most block rows a grouped call launches when its caller leaves grid_groups to it (more groups take the stride;
 // the same bits)
 constexpr int g_dec_gy = 24;
+// Whether the current device and the stream kernel's compiled image both support sm_90+ programmatic dependent
+// launches and TMA/mbarrier stream stages; an sm_89 (-DPEER_ADA=ON) or sm_86/sm_80 (-DPEER_AMPERE=ON) peer card
+// takes plain launches and the tile kernels.
+bool sm90_usable(const void* func) {
+    static std::atomic<int> ok[64];   // per device: 0 unknown, 1 yes, 2 no
+    int dev = 0;
+    if (cudaGetDevice(&dev) != cudaSuccess || dev < 0 || dev >= 64) { (void) cudaGetLastError(); return false; }
+    int v = ok[dev].load(std::memory_order_acquire);
+    if (v == 0) {
+        int major = 0;
+        cudaFuncAttributes fa{};
+        const bool q = cudaDeviceGetAttribute(&major, cudaDevAttrComputeCapabilityMajor, dev) == cudaSuccess &&
+                       major >= 9 && cudaFuncGetAttributes(&fa, func) == cudaSuccess;
+        if (!q) (void) cudaGetLastError();
+        v = q && fa.ptxVersion >= 90 && fa.binaryVersion >= 90 ? 1 : 2;
+        ok[dev].store(v, std::memory_order_release);
+    }
+    return v == 1;
+}
 // IQ3_XXS gate/up on int8 tensor cores (1), or only for the calls whose caller asks (2): off (0)
 constexpr int g_gu_mma = 0;
 thread_local int t_gu_mma_hint = 0;
@@ -207,13 +228,18 @@ void launch_gu(dim3 grid, cudaStream_t s, const unsigned long long* grp_ptr, con
             native_gu_mxfp4_cpasync_kernel<<<g2, 256, 0, s>>>(grp_ptr, grp_start, n_groups, ent_tok, X, L, gate, up);
             return;
         }
-        if (allow_mma && !g_old_kernels && mxfp4_cpasync && mxfp4_gu_cpasync768_usable(L)) {   // n_embd 768: a tail slice
-            const dim3 g2((unsigned) ((2 * L.n_ff + 2 * GU_ROWS - 1) / (2 * GU_ROWS)), grid.y);
-            native_gu_mxfp4_cpasync768_kernel<<<g2, 256, 0, s>>>(grp_ptr, grp_start, n_groups, ent_tok, X, L, gate, up);
-            return;
-        }
         if (!g_old_kernels && L.n_embd == 2048) {
             native_gu_multi_kernel<39, false, 128><<<grid, 256, 0, s>>>(grp_ptr, grp_start, n_groups, ent_tok, X, L, gate, up);
+            return;
+        }
+        if (allow_mma && !g_old_kernels && mxfp4_gu_staged_usable(L)) {
+            const dim3 g4((unsigned) ((2 * L.n_ff + 31) / 32), grid.y);
+            native_gu_staged_kernel<<<g4, 256, 0, s>>>(grp_ptr, grp_start, n_groups, ent_tok, X, L, gate, up);
+            return;
+        }
+        if (allow_mma && !g_old_kernels && mxfp4_gu_pair24_usable(L)) {   // n_embd 768: two rows a warp
+            const dim3 g2((unsigned) ((2 * L.n_ff + 2 * GU_ROWS - 1) / (2 * GU_ROWS)), grid.y);
+            native_gu_mxfp4_pair24_kernel<<<g2, 256, 0, s>>>(grp_ptr, grp_start, n_groups, ent_tok, X, L, gate, up);
             return;
         }
     }
@@ -272,9 +298,6 @@ void launch_down(dim3 grid, cudaStream_t s, const unsigned long long* grp_ptr, c
             if (L.n_ff == 2304) {
                 if (dep) launch_dependent(native_down_mxfp4_cpasync_kernel<72, true>, gd16, s, grp_ptr, grp_start, n_groups, ent_dst, hq, L, out);
                 else native_down_mxfp4_cpasync_kernel<72, false><<<gd16, 256, 0, s>>>(grp_ptr, grp_start, n_groups, ent_dst, hq, L, out);
-            } else if (L.n_ff == 4096) {   // the chunk's activations staged in shared memory
-                if (dep) launch_dependent(native_down_mxfp4_xs_kernel<128, true>, gd16, s, grp_ptr, grp_start, n_groups, ent_dst, hq, L, out);
-                else native_down_mxfp4_xs_kernel<128, false><<<gd16, 256, 0, s>>>(grp_ptr, grp_start, n_groups, ent_dst, hq, L, out);
             } else {
                 if (dep) launch_dependent(native_down_mxfp4_cpasync_kernel<64, true>, gd16, s, grp_ptr, grp_start, n_groups, ent_dst, hq, L, out);
                 else native_down_mxfp4_cpasync_kernel<64, false><<<gd16, 256, 0, s>>>(grp_ptr, grp_start, n_groups, ent_dst, hq, L, out);
@@ -284,6 +307,11 @@ void launch_down(dim3 grid, cudaStream_t s, const unsigned long long* grp_ptr, c
         if (!g_grouped_v1 && L.n_ff == 2048) {
             if (dep) launch_dependent(native_down_multi_kernel<39, true, 128>, grid, s, grp_ptr, grp_start, n_groups, ent_dst, hq, L, out);
             else native_down_multi_kernel<39, false, 128><<<grid, 256, 0, s>>>(grp_ptr, grp_start, n_groups, ent_dst, hq, L, out);
+            return;
+        }
+        if (mxfp4_down_staged_usable(L)) {
+            if (dep) launch_dependent(native_down_staged_kernel<true>, grid, s, grp_ptr, grp_start, n_groups, ent_dst, hq, L, out);
+            else native_down_staged_kernel<false><<<grid, 256, 0, s>>>(grp_ptr, grp_start, n_groups, ent_dst, hq, L, out);
             return;
         }
         if (dep) launch_dependent(native_down_multi_kernel<39, true>, grid, s, grp_ptr, grp_start, n_groups, ent_dst, hq, L, out);

@@ -4,13 +4,13 @@
 
 #include "basalt/core/device_take.hpp"
 #include "basalt/core/expert_tier.hpp"
-#include "basalt/core/on_device.hpp"
-#include "basalt/core/peer_experts.hpp"
+#include "basalt/core/gpu_mem_info.hpp"
+#include "basalt/core/memcpy_batch.hpp"
 #include "basalt/kernels/elementwise.hpp"
 #include "basalt/kernels/expert_plan.hpp"
 #include "basalt/kernels/iq_kernels.hpp"
+#include "basalt/kernels/router.hpp"
 #include "basalt/log.hpp"
-#include "basalt/prefill/moe_mmq.hpp"
 #include "basalt/prefill/moe_mxfp8.hpp"
 #include "models/mistral5/experts.hpp"
 #include "models/mistral5/session_internal.hpp"
@@ -18,48 +18,107 @@
 #include <cublas_v2.h>
 
 #include <algorithm>
-#include <numeric>
 
 namespace basalt::models::mistral5 {
 namespace bk = basalt::kernels;
-namespace mmq = basalt::prefill::mmq;
+namespace mx = basalt::prefill::mxfp8;
 
 namespace {
 
 constexpr uint64_t kBlasWorkspace = 32ull << 20;
 
-constexpr int kTypeMxfp4 = 39, kTypeMxfp8 = 46;
+constexpr int kTypeMxfp4 = 39;
 constexpr uint64_t kMiB = 1ull << 20;
-constexpr uint64_t kMargin = 256 * kMiB;
-constexpr int64_t kMx8Bf16Elems = 12288LL * 3072LL;   // 72 MiB BF16 scratch for sm_86 MXFP8->BF16 cuBLAS   // beside the path's own bytes: the products' launch scratch
+constexpr uint64_t kMargin = 256 * kMiB;   // beside the path's own bytes: the products' launch scratch
+
+// A chunk's own bytes in a pass beside chunk 0: its streams and its rows.
+uint64_t pass_row_bytes(const Geometry& g) { return (uint64_t) kStreams * g.n_embd * 4 + 2 * 4; }
+
+// The prompt products run on one stream. A router's BF16 rows, the experts' latent planes and a
+// dense product's input planes are never live together. Keep disjoint sizes for the tier budget.
+size_t input_bytes(const Geometry& g, int64_t rows, bool share) {
+    const int64_t wide = std::max<int64_t>((int64_t) g.n_head * g.head_dim, 2 * (int64_t) g.n_embd);
+    const size_t dense = mx::act_bytes(rows, wide), latent = mx::act_bytes(rows, g.n_latent);
+    const size_t bf = (size_t) rows * g.n_embd * sizeof(uint16_t);
+    return share ? std::max({dense, latent, bf}) : dense + latent + bf;
+}
 
 }  // namespace
 
-PromptPath::PromptPath(Mistral5Model& m, Session& s) : m_(m), s_(s), w_(std::make_unique<Work>()) {}
+static_assert(PromptPath::kMaxChunk == kGridRows, "a grid chunk is one chunk of the prompt path");
+
+PromptPath::PromptPath(Mistral5Model& m) : m_(m), w_(std::make_unique<Work>()) {}
 
 PromptPath::~PromptPath() {
-    if (copy_) cudaStreamSynchronize(copy_);
-    if (peer_dev_ >= 0 && peer_stream_) {
-        const core::OnDevice od(peer_dev_);
-        cudaStreamSynchronize(peer_stream_);
-    }
     free_all();
-    if (ev_peer_in_) cudaEventDestroy(ev_peer_in_);
-    if (ev_peer_scatter_) cudaEventDestroy(ev_peer_scatter_);
-    if (peer_dev_ >= 0) {
-        const core::OnDevice od(peer_dev_);
-        peer_mmq_.reset();
-        if (ev_peer_cnt_) cudaEventDestroy(ev_peer_cnt_);
-        if (ev_peer_done_) cudaEventDestroy(ev_peer_done_);
-        if (peer_stream_) cudaStreamDestroy(peer_stream_);
-    }
-    if (peer_n_h_) cudaFreeHost(peer_n_h_);
     for (cudaEvent_t e : {copied_[0], copied_[1], done_[0], done_[1], staged_})
         if (e) cudaEventDestroy(e);
-    if (bounds1_h_) cudaFreeHost(bounds1_h_);
     if (io_h_) cudaFreeHost(io_h_);
     if (blas_) cublasDestroy((cublasHandle_t) blas_);
     if (copy_) cudaStreamDestroy(copy_);
+    const auto& peers = m_.tier()->peers();
+    for (size_t c = 0; c < bounce_.st.size(); ++c) {
+        int prev = 0;
+        cudaGetDevice(&prev);
+        cudaSetDevice(peers[c]->device());
+        if (bounce_.st[c]) {
+            cudaStreamSynchronize(bounce_.st[c]);
+            cudaStreamDestroy(bounce_.st[c]);
+        }
+        for (int b = 0; b < 2; ++b)
+            if (bounce_.out[c * 2 + b]) cudaEventDestroy(bounce_.out[c * 2 + b]);
+        cudaSetDevice(prev);
+    }
+    if (bounce_.host) cudaFreeHost(bounce_.host);
+}
+
+bool PromptPath::open_bounce(std::string& err) {
+    core::ExpertTier* tier = m_.tier();
+    if (!tier || tier->peers().empty() || tier->peer_homes() <= 0) return true;
+    const auto& peers = tier->peers();
+    bounce_.st.assign(peers.size(), nullptr);
+    bounce_.out.assign(peers.size() * 2, nullptr);
+    int prev = 0;
+    cudaGetDevice(&prev);
+    bool ok = true;
+    for (size_t c = 0; c < peers.size() && ok; ++c) {
+        cudaSetDevice(peers[c]->device());
+        ok = cudaStreamCreateWithFlags(&bounce_.st[c], cudaStreamNonBlocking) == cudaSuccess &&
+             cudaEventCreateWithFlags(&bounce_.out[c * 2], cudaEventDisableTiming) == cudaSuccess &&
+             cudaEventCreateWithFlags(&bounce_.out[c * 2 + 1], cudaEventDisableTiming) == cudaSuccess;
+    }
+    cudaSetDevice(prev);
+    // a second card whose memory the main card reaches, and the other way: its experts are copied card to card in one hop in
+    // place of two through the bounce. Peer access is enabled here for each pair that allows it.
+    direct_.assign(peers.size(), 0);
+    const auto reach = [&](int from, int to) {
+        int can = 0;
+        if (cudaDeviceCanAccessPeer(&can, from, to) != cudaSuccess || !can) {
+            cudaGetLastError();
+            return false;
+        }
+        int cur = 0;
+        cudaGetDevice(&cur);
+        cudaSetDevice(from);
+        const cudaError_t e = cudaDeviceEnablePeerAccess(to, 0);
+        cudaGetLastError();
+        cudaSetDevice(cur);
+        return e == cudaSuccess || e == cudaErrorPeerAccessAlreadyEnabled;
+    };
+    for (size_t c = 0; c < peers.size(); ++c)
+        direct_[c] = reach(m_.device(), peers[c]->device()) && reach(peers[c]->device(), m_.device()) &&
+                     core::peer_copy_verified(peers[c]->device(), copy_);
+    basalt::log::info("basalt mistral5", "the prompt's staging copies the experts of %d of %zu second cards card to card, the others through the host",
+                      (int) std::count(direct_.begin(), direct_.end(), 1), peers.size());
+    const size_t bytes = (size_t) 2 * tier->peer_homes() * m_.stage_slot();
+    if (!ok || cudaHostAlloc((void**) &bounce_.host, bytes, cudaHostAllocPortable) != cudaSuccess) {
+        cudaGetLastError();
+        bounce_.host = nullptr;
+        err = "cannot pin the prompt's bounce of the second card's experts (" + std::to_string(bytes >> 20) + " MiB)";
+        return false;
+    }
+    bounce_.n = tier->peer_homes();
+    return true;
 }
 
 bool PromptPath::init(std::string& err) {
@@ -72,11 +131,8 @@ bool PromptPath::init(std::string& err) {
             err = "cannot create the prompt's events";
             return false;
         }
-    if (cudaHostAlloc((void**) &io_h_, (size_t) 2 * kMaxChunk * 4, cudaHostAllocDefault) != cudaSuccess ||
-        cudaHostAlloc((void**) &bounds1_h_, (size_t) kBoundsSlots * 2 * sizeof(int32_t), cudaHostAllocDefault) != cudaSuccess) {
-        if (bounds1_h_) cudaFreeHost(bounds1_h_);
-        if (io_h_) cudaFreeHost(io_h_);
-        io_h_ = bounds1_h_ = nullptr;
+    if (cudaHostAlloc((void**) &io_h_, (size_t) 2 * kMaxChunk * 4, cudaHostAllocDefault) != cudaSuccess) {
+        io_h_ = nullptr;
         err = "cannot pin the prompt's staging";
         return false;
     }
@@ -87,174 +143,103 @@ bool PromptPath::init(std::string& err) {
     }
     blas_ = h;
     cublasSetMathMode(h, CUBLAS_DEFAULT_MATH);
-    cudaGetDevice(&main_dev_);
-    mmq_ = std::make_unique<mmq::Context>();
-    return true;
+    return open_bounce(err);
 }
 
-// The bytes of the buffers alloc_all takes (the staging apart).
-uint64_t PromptPath::work_bytes(int rows) const {
-    const Geometry& g = m_.geo();
-    const int64_t R = rows, P = R * g.n_used, F = g.n_ff_exp, LT = g.n_latent;
-    const int64_t wide = std::max<int64_t>({g.n_ff, F, (int64_t) g.n_head * g.head_dim, 2 * (int64_t) g.n_embd});
-    Work w;
-    uint64_t sum = 0;
-    work_layout(w, g, rows, m_.context(), nullptr, &sum);
-    sum += std::max(mmq::q8_bytes(R, wide), prefill::mxfp8::act_bytes(R, wide));
-    sum += (uint64_t) (P + 2) * 4 + bk::moe_sort_scratch((int) P, g.n_expert) + (uint64_t) (g.n_expert + 1) * 4 + 3 * (uint64_t) P * 4;
-#if defined(BASALT_CUDA_CC) && BASALT_CUDA_CC < 100
-    sum += (uint64_t) R * LT * 2 + (uint64_t) P * F * 2 + (uint64_t) (g.n_expert + 1) * 4;
+// Placement budget before sharing buffers (the staging apart).
+uint64_t PromptPath::buffer_bytes(const Geometry& g, int64_t context, int rows) {
+    const int64_t R = rows, P = R * g.n_used;
+    uint64_t sum = prompt_work_bytes(g, rows, context, false);
+    sum += input_bytes(g, R, false);
+    sum += 16 + bk::moe_sort_scratch((int) P, g.n_expert) + 2 * (uint64_t) (g.n_expert + 1) * 4 + 3 * (uint64_t) P * 4 + 6 * 256;
     sum += 2 * (uint64_t) g.n_moe * g.n_expert * sizeof(void*);
-    sum += (uint64_t) R * wide * 2 + (uint64_t) kMx8Bf16Elems * 2 + kBlasWorkspace + (uint64_t) g.n_moe * g.n_expert + 2 * (uint64_t) P * 4;
-#else
-    sum += prefill::mxfp8::act_bytes(R, LT) + prefill::mxfp8::act_bytes(P, F) + (uint64_t) P * F * 4 + (uint64_t) (g.n_expert + 1) * 4;
-    sum += 2 * (uint64_t) g.n_moe * g.n_expert * sizeof(void*);
-    sum += (uint64_t) R * g.n_embd * 2 + kBlasWorkspace;
-#endif
+    sum += kBlasWorkspace;
     return sum + 32 * kMiB;   // the allocations' granules
 }
 
-bool PromptPath::alloc_all(std::string& err) {
+uint64_t PromptPath::reserve_bytes(const Geometry& g, int64_t context) {
+    return buffer_bytes(g, context, kHomeChunk) + kMargin;
+}
+
+uint64_t PromptPath::work_bytes(int rows) const { return buffer_bytes(m_.geo(), m_.context(), rows); }
+
+void* PromptBuffers::take(size_t bytes, bool& ok) {
+    if (!ok) return nullptr;
+    const size_t n = (std::max<size_t>(bytes, 16) + 255) & ~size_t(255);
+    if (n > left) return core::device_take(owned, bytes, ok);
+    // Carve from the end. The untouched prefix holds the shallowest displaced experts.
+    left -= n;
+    return base + left;
+}
+
+cudaError_t PromptPath::alloc_all() {
     const Geometry& g = m_.geo();
-    const int64_t R = rows_, P = R * g.n_used, F = g.n_ff_exp, LT = g.n_latent;
-    const int64_t wide = std::max<int64_t>({g.n_ff, F, (int64_t) g.n_head * g.head_dim, 2 * (int64_t) g.n_embd});
-    bool ok = work_layout(*w_, g, rows_, m_.context(), &bufs_, nullptr);
-    const auto a = [&](size_t b) { return core::device_take(bufs_, b, ok); };
-    xq_ = a(std::max(mmq::q8_bytes(R, wide), prefill::mxfp8::act_bytes(R, wide)));
-    iota_ = (int32_t*) a((size_t) P * 4);
+    const int64_t R = rows_, P = R * g.n_used;
+    // When both fit in the loan, put work at the deep end. The first layers have many
+    // copies there and we can read them before work starts. On a smaller loan take staging first.
+    const size_t bytes = staging_bytes();   // includes a zeroed page past the last blob
+    const bool deep = stage_n_ > 0 && bufs_.left >= bytes + prompt_work_bytes(g, rows_, m_.context(), true);
+    bool ok = true;
+    if (stage_n_ > 0 && !deep) staging_ = (uint8_t*) bufs_.take(bytes, ok);
+    if (ok) ok = work_layout(*w_, g, rows_, m_.context(), bufs_);
+    if (ok && deep) staging_ = (uint8_t*) bufs_.take(bytes, ok);
+    const auto a = [&](size_t b) { return bufs_.take(b, ok); };
+    // Keep the tier budget. Products run in order, so the router can borrow the routed
+    // output. Once the experts have been combined, the latent, indexer and key products
+    // can use the update if the normalized latent lives separately in xr. The products
+    // writing the update use xa beyond the scan output (attention has finished reading xa).
+    const int64_t width = std::max<int64_t>(g.n_embd, (int64_t) g.n_head * g.head_dim);
+    const size_t half = (size_t) R * g.n_embd * sizeof(uint16_t);
+    if (ok && w_->latn == w_->xr && 2 * g.gdp.out_cols() <= g.n_embd && mx::act_bytes(R, width) <= half &&
+        input_bytes(g, R, true) <= 2 * half) {
+        route_act_ = reinterpret_cast<uint16_t*>(w_->routed);
+        act_ = reinterpret_cast<uint16_t*>(w_->upd);
+        out_act_ = reinterpret_cast<uint16_t*>(w_->xa) + R * g.n_embd;
+    } else {
+        route_act_ = act_ = out_act_ = (uint16_t*) a(input_bytes(g, R, true));
+    }
     bounds1_ = (int32_t*) a(8);
-    sort_scr_ = a(bk::moe_sort_scratch((int) P, g.n_expert));
-    bounds_ = (int32_t*) a((size_t) (g.n_expert + 1) * 4);
-    tok_ = (int32_t*) a((size_t) P * 4), dst_ = (int32_t*) a((size_t) P * 4), exp_ = (int32_t*) a((size_t) P * 4);
-#if defined(BASALT_CUDA_CC) && BASALT_CUDA_CC < 100
-    lat_bf16_ = (uint16_t*) a((size_t) R * LT * 2);
-    h_bf16_ = (uint16_t*) a((size_t) P * F * 2);
-    blk_ = (int32_t*) a((size_t) (g.n_expert + 1) * 4);
+    blk1_ = (int32_t*) a(8);
+    eb_.sort_scr = a(bk::moe_sort_scratch((int) P, g.n_expert));
+    eb_.bounds = (int32_t*) a((size_t) (g.n_expert + 1) * 4);
+    eb_.tok = (int32_t*) a((size_t) P * 4), eb_.dst = (int32_t*) a((size_t) P * 4), eb_.exp = (int32_t*) a((size_t) P * 4);
+    eb_.xq_h = w_->proj;
+    eb_.blk = (int32_t*) a((size_t) (g.n_expert + 1) * 4);
     up_ptrs_ = (const void**) a((size_t) g.n_moe * g.n_expert * sizeof(void*));
     dn_ptrs_ = (const void**) a((size_t) g.n_moe * g.n_expert * sizeof(void*));
-    xb_ = (uint16_t*) a((size_t) R * wide * 2);
-    wb_ = (uint16_t*) a((size_t) kMx8Bf16Elems * 2);
     blas_ws_ = a(kBlasWorkspace);
-    is_peer_dev_ = (uint8_t*) a((size_t) g.n_moe * g.n_expert);
-    ids_main_ = (int32_t*) a((size_t) P * 4);
-    ids_peer_tmp_ = (int32_t*) a((size_t) P * 4);
-#else
-    xq_lat_ = a(prefill::mxfp8::act_bytes(R, LT)), xq_h_ = a(prefill::mxfp8::act_bytes(P, F));
-    blk_ = (int32_t*) a((size_t) (g.n_expert + 1) * 4);
-    h_ = (float*) a((size_t) P * F * 4);
-    up_ptrs_ = (const void**) a((size_t) g.n_moe * g.n_expert * sizeof(void*));
-    dn_ptrs_ = (const void**) a((size_t) g.n_moe * g.n_expert * sizeof(void*));
-    xb_ = (uint16_t*) a((size_t) R * g.n_embd * 2);
-    blas_ws_ = a(kBlasWorkspace);
-#endif
     if (!ok) {
-        cudaGetLastError();
-        free_all();
-        err = "out of device memory for the prompt path's buffers";
-        return false;
+        const cudaError_t status = cudaGetLastError();
+        return status == cudaSuccess ? cudaErrorUnknown : status;
     }
-    std::vector<int32_t> iota((size_t) P);
-    std::iota(iota.begin(), iota.end(), 0);
-    cudaMemcpy(iota_, iota.data(), iota.size() * 4, cudaMemcpyHostToDevice);
-    return true;
-}
-
-void PromptPath::free_peer() {
-    peer_on_ = false;
-    peer_cap_ = 0;
-    if (peer_dev_ >= 0 && !peer_bufs_.empty()) {
-        const core::OnDevice od(peer_dev_);
-        if (peer_stream_) cudaStreamSynchronize(peer_stream_);
-        for (void* p : peer_bufs_) cudaFree(p);
-        peer_bufs_.clear();
-    }
-    peer_lat_ = peer_h_ = peer_out_ = nullptr;
-    peer_lat_bf16_ = peer_h_bf16_ = nullptr;
-    peer_ids_ = peer_bounds_ = peer_sub_bounds_ = peer_blk_ = peer_tok_ = peer_dst_ = peer_exp_ = peer_iota_ = nullptr;
-    peer_sort_scr_ = peer_xq_lat_ = peer_xq_h_ = nullptr;
-    peer_up_ptrs_ = peer_dn_ptrs_ = nullptr;
-}
-
-bool PromptPath::alloc_peer(int peer_dev, std::string& err) {
-    free_peer();
-    const Geometry& g = m_.geo();
-    const int NE = g.n_expert, NL = g.n_moe;
-    const int64_t R = rows_, P = R * g.n_used, F = g.n_ff_exp, LT = g.n_latent;
-    if (!peer_n_h_) {
-        if (cudaHostAlloc((void**) &peer_n_h_, (size_t) (NE + 2) * 4, cudaHostAllocDefault) != cudaSuccess) {
-            peer_n_h_ = nullptr;
-            return false;
-        }
-    }
-    if (!ev_peer_in_ && cudaEventCreateWithFlags(&ev_peer_in_, cudaEventDisableTiming) != cudaSuccess) return false;
-    if (!ev_peer_scatter_ && cudaEventCreateWithFlags(&ev_peer_scatter_, cudaEventDisableTiming) != cudaSuccess) return false;
-    {
-        const core::OnDevice od(peer_dev);
-        size_t fb = 0, tb = 0;
-        if (cudaMemGetInfo(&fb, &tb) != cudaSuccess) return false;
-        // Leave >= 160 MiB safety margin on peer GPU
-        const uint64_t fixed = (uint64_t) R * LT * 2 + (uint64_t) P * 4 * 4 + bk::moe_sort_scratch((int) P, NE)
-                             + 3 * (uint64_t) (NE + 1) * 4 + 2 * (uint64_t) NL * NE * sizeof(void*) + (160ull << 20);
-        if (fb <= fixed + (64ull << 20)) return false;
-        const uint64_t avail = fb - fixed;
-        // Per peer pair (w4bf16): h_bf16 (F*2 = 8 KB) + out (LT*4 = 3 KB) = 11 KB
-        const uint64_t per_pair = (uint64_t) F * 2 + (uint64_t) LT * 4 + 256;
-        int64_t cap = std::min<int64_t>(P, (int64_t) (avail / per_pair));
-        cap = (cap / 256) * 256;
-        if (cap < R) return false;
-        // Cap at 50% of P (or at least 20480 when available) to keep VRAM tidy
-        cap = std::min<int64_t>(cap, std::max<int64_t>(std::min<int64_t>(P, 20480), (P * 50) / 100));
-        if (peer_dev_ != peer_dev) {
-            if (peer_stream_) { cudaStreamDestroy(peer_stream_); peer_stream_ = nullptr; }
-            if (ev_peer_cnt_) { cudaEventDestroy(ev_peer_cnt_); ev_peer_cnt_ = nullptr; }
-            if (ev_peer_done_) { cudaEventDestroy(ev_peer_done_); ev_peer_done_ = nullptr; }
-            peer_mmq_.reset();
-            peer_loaded_.clear();
-            peer_dev_ = peer_dev;
-        }
-        if (!peer_stream_ && cudaStreamCreateWithFlags(&peer_stream_, cudaStreamNonBlocking) != cudaSuccess) return false;
-        if (!ev_peer_cnt_ && cudaEventCreateWithFlags(&ev_peer_cnt_, cudaEventDisableTiming) != cudaSuccess) return false;
-        if (!ev_peer_done_ && cudaEventCreateWithFlags(&ev_peer_done_, cudaEventDisableTiming) != cudaSuccess) return false;
-
-        bool ok = true;
-        const auto pa = [&](size_t b) { return core::device_take(peer_bufs_, b, ok); };
-        peer_lat_bf16_ = (uint16_t*) pa((size_t) R * LT * 2);
-        peer_ids_ = (int32_t*) pa((size_t) P * 4);
-        peer_sort_scr_ = pa(bk::moe_sort_scratch((int) P, NE));
-        peer_bounds_ = (int32_t*) pa((size_t) (NE + 1) * 4);
-        peer_sub_bounds_ = (int32_t*) pa((size_t) (NE + 1) * 4);
-        peer_blk_ = (int32_t*) pa((size_t) (NE + 1) * 4);
-        peer_tok_ = (int32_t*) pa((size_t) P * 4);
-        peer_dst_ = (int32_t*) pa((size_t) P * 4);
-        peer_exp_ = (int32_t*) pa((size_t) P * 4);
-        peer_up_ptrs_ = (const void**) pa((size_t) NL * NE * sizeof(void*));
-        peer_dn_ptrs_ = (const void**) pa((size_t) NL * NE * sizeof(void*));
-        peer_h_bf16_ = (uint16_t*) pa((size_t) cap * F * 2);
-        peer_out_ = (float*) pa((size_t) cap * LT * 4);
-        if (!ok) {
-            cudaGetLastError();
-            free_peer();
-            return false;
-        }
-        peer_cap_ = cap;
-    }
-    peer_on_ = true;
-    (void) err;
-    return true;
+    plan_rows_ = 0;
+    return staging_ ? cudaMemsetAsync(staging_, 0, bytes, copy_) : cudaSuccess;
 }
 
 void PromptPath::free_all() {
-    free_peer();
-    for (void* p : bufs_) cudaFree(p);
-    bufs_.clear();
-    if (staging_) cudaFree(staging_);
+    // No transfer may outlive the scratch it uses, including the initial clear on an error path.
+    if (copy_) cudaStreamSynchronize(copy_);
+    for (void* p : bufs_.owned) cudaFree(p);
+    bufs_.owned.clear();
+    bufs_.base = nullptr;
+    bufs_.left = 0;
     staging_ = nullptr;
-    bounds1_rows_ = -1;
     stage_n_ = 0;
     *w_ = Work{};
+    eb_ = ExpertBufs{};
+    pass_streams_.clear();
+    pass_io_.clear();
+    hold_ = false;
 }
 
-bool PromptPath::begin(cudaStream_t st, int rows, std::string& err) {
+int PromptPath::pass_limit() const { return kPassChunks; }
+
+void PromptPath::use(int s) {
+    w_->streams = pass_streams_[(size_t) s];
+    w_->io = pass_io_[(size_t) s];
+}
+
+bool PromptPath::begin(cudaStream_t st, int rows, bool& windows, std::string& err) {
     // the buffers' rows: the read's, in steps of kMinChunk, at most kMaxChunk
     if (!began_) fit_ = kMaxChunk;   // a fresh read tries the widest buffers again
     const int want = std::min(fit_, (std::max(rows, 1) + kMinChunk - 1) / kMinChunk * kMinChunk);
@@ -270,197 +255,189 @@ bool PromptPath::begin(cudaStream_t st, int rows, std::string& err) {
         return false;
     }
     tier->settle();
-    int peer_cand = -1;
-    int max_non_peer = NE;
-#if defined(BASALT_CUDA_CC) && BASALT_CUDA_CC < 100
-    if (core::PeerExperts* p0 = tier->peer_for(0)) {
-        const int pd = p0->device();
-        bool uniform = (pd != main_dev_);
-        for (int l = 1; l < NL && uniform; ++l) {
-            core::PeerExperts* pl = tier->peer_for(l);
-            if (!pl || pl->device() != pd) uniform = false;
-        }
-        int can_m2p = 0, can_p2m = 0;
-        if (uniform && cudaDeviceCanAccessPeer(&can_m2p, main_dev_, pd) == cudaSuccess &&
-            cudaDeviceCanAccessPeer(&can_p2m, pd, main_dev_) == cudaSuccess && can_m2p && can_p2m) {
-            size_t pfb = 0, ptb = 0;
-            {
-                const core::OnDevice od(pd);
-                if (cudaMemGetInfo(&pfb, &ptb) != cudaSuccess) pfb = 0;
-            }
-            if (pfb >= (384ull << 20)) {
-                int np = 0, mnp = 0;
-                for (int l = 0; l < NL; ++l) {
-                    int n_non_p = 0, n_p = 0;
-                    for (int e = 0; e < NE; ++e) {
-                        const auto src = tier->locate(l, e);
-                        if (src.peer) ++n_p;
-                        else ++n_non_p;
-                    }
-                    np = std::max(np, n_p);
-                    mnp = std::max(mnp, n_non_p);
-                }
-                if (np > 0) {
-                    peer_cand = pd;
-                    max_non_peer = mnp;
-                }
-            }
-        }
-    }
-#endif
+    const auto fallback = [&] {
+        free_all();
+        if (!restore_tier(st, err)) return false;
+        basalt::log::warn("basalt mistral5", "no room for prompt buffers and staging, reading in decode windows");
+        windows = true;
+        return true;
+    };
     const auto most_off = [&] {
         int most = 0;
         for (int l = 0; l < NL; ++l) {
             int n = 0;
-            for (int e = 0; e < NE; ++e) {
-                const auto src = tier->locate(l, e);
-                n += (src.dev == nullptr && !(peer_cand >= 0 && src.peer != nullptr));
-            }
+            for (int e = 0; e < NE; ++e) n += tier->locate(l, e).dev == nullptr;
             most = std::max(most, n);
         }
         return most;
     };
-    // the room: the buffers, and stage_bufs_ layers' staging of the experts off the card, which grows as the tier lends
-    stage_bufs_ = 2;
-    int most = most_off();
-    // On tight VRAM cards (e.g. 12 GB), double-buffered staging (~3.3 GiB) forces tiny chunks (512 rows) so every
-    // 512 rows re-streams all 46 GiB of experts over PCIe. If single-buffer staging (~1.67 GiB) fits >= 2x wider chunks
-    // (e.g. 2048 rows), halving the PCIe copy count is ~2.5-3x faster than hiding compute behind double buffering.
-    if (most > 0 && rows_ > kMinChunk) {
-        size_t fb = 0, tb = 0;
-        cudaMemGetInfo(&fb, &tb);
-        const uint64_t tier_b = (uint64_t) std::max<int64_t>(0, tier->slots()) * slot;
-        const uint64_t max_avail = fb + tier_b > tier->free_floor() ? (fb + tier_b) - tier->free_floor() : 0;
-        const uint64_t full_off = (uint64_t) max_non_peer;   // worst-case RAM experts after full tier lend
-        auto widest_for = [&](int bufs) -> int {
-            const uint64_t stg = (uint64_t) bufs * full_off * slot;
-            // Step down by kMinChunk (512) to find the exact widest chunk that fits after full tier lend
-            for (int r = rows_; r >= kMinChunk; r -= kMinChunk) {
-                if (work_bytes(r) + kMargin + stg <= max_avail) return r;
-            }
-            return 0;
-        };
-        const int r2 = widest_for(2), r1 = widest_for(1);
-        if (2 * r1 >= 3 * std::max(r2, kMinChunk) || (r2 == 0 && r1 > 0)) {
-            stage_bufs_ = 1;
-            rows_ = fit_ = r1;
-            basalt::log::info("basalt mistral5", "prompt path: single-buffer staging with %d-row chunks (double-buffered max %d rows)",
-                              r1, r2);
-        }
-    }
+    // the room: the buffers, and two layers' staging of the experts off the card, which grows as the tier lends
     uint64_t own = work_bytes(rows_) + kMargin;
+    const auto savings = [&] {
+        const uint64_t budget = prompt_work_bytes(g, rows_, m_.context(), false) + input_bytes(g, rows_, false);
+        const uint64_t used = prompt_work_bytes(g, rows_, m_.context(), true) + input_bytes(g, rows_, true);
+        return budget > used ? budget - used : 0;
+    };
+    const int staged_layers = tier->peers().empty() ? 4 : 2;
+    int most = most_off();
+    // the streams of the chunks beside the first one of a pass (a pass copies each layer's experts in once for all of them)
+    uint64_t extra = most > 0 ? (uint64_t) (std::min(pass_limit(), (rows + rows_ - 1) / rows_) - 1) * rows_ * pass_row_bytes(g) : 0;
     for (int round = 0;; ++round) {
-        const uint64_t need = own + (uint64_t) stage_bufs_ * (uint64_t) most * slot;   // above the tier's floor
+        const uint64_t need = own + extra + 2 * (uint64_t) most * slot;   // above the tier's floor
         size_t free_b = 0, total_b = 0;
-        cudaMemGetInfo(&free_b, &total_b);
+        if (core::gpu_mem_info(&free_b, &total_b) != cudaSuccess) {
+            err = "cannot query free memory for the prompt path";
+            return false;
+        }
+        free_b += tier->lent_bytes();
         const uint64_t avail = free_b > tier->free_floor() ? free_b - tier->free_floor() : 0;
         if (avail >= need) break;
-        // lending takes slots from every layer, so the staging grows by stage_bufs_ slots for each one a layer gives up
-        const uint64_t short_b = need - avail, ask = need + short_b / 4 + (uint64_t) stage_bufs_ * short_b / (uint64_t) NL;
-        bool lent = round < 8 && tier->partial_lend() && tier->lend(ask);
-        if (!lent && tier->slots() > 0) {
-            // If full tier lend fits this chunk width, lend all BEFORE shrinking rows_!
-            const uint64_t tier_b = (uint64_t) tier->slots() * slot;
-            const uint64_t need_full = own + (uint64_t) stage_bufs_ * (uint64_t) max_non_peer * slot;
-            if (avail + tier_b >= need_full || rows_ <= kMinChunk) {
-                const int64_t had = tier->slots();
-                tier->lend_all();
-                if (tier->slots() < had) {
-                    basalt::log::info("basalt mistral5", "prompt path: lent full VRAM expert tier (%lld slots) for %d-row chunks",
-                                      (long long) had, rows_);
-                    lent = true;
-                }
-            }
+        // lending takes the deepest slots first, so the staging grows only once the layers with the fewest copies give
+        // some up: each round asks for what the experts off the card need by then
+        const uint64_t short_b = need - avail;
+        // The launch margin stays outside the buffers. Keep displaced copies there too,
+        // subject to the untouched range after the actual allocations.
+        const bool lent = round < 8 && tier->partial_lend() && tier->lend(need, true, savings() + kMargin, staged_layers);
+        if (tier->tier_failed()) {
+            err = "could not move the expert copies for the prompt";
+            return false;
+        }
+        if (!lent && extra > 0) {   // the extra chunks' streams are only worth the room the card can give for them
+            extra = 0;
+            round = -1;
+            continue;
         }
         if (!lent && rows_ > kMinChunk) {   // narrower buffers: more chunks, each with the same copies
-            rows_ = fit_ = std::max(kMinChunk, rows_ - kMinChunk);
+            rows_ = fit_ = std::max(kMinChunk, rows_ / 2);
             basalt::log::info("basalt mistral5", "prompt path: chunks of %d rows (the card is %llu MiB short for wider)", rows_,
                               (unsigned long long) (short_b >> 20));
             own = work_bytes(rows_) + kMargin;
             round = -1;
             continue;
         }
-        if (!lent && stage_bufs_ > 1) {     // tight 12 GB cards: single-buffer staging halves staging VRAM (~1.7 GiB saved)
-            stage_bufs_ = 1;
-            basalt::log::info("basalt mistral5", "prompt path: single-buffer expert staging (%llu MiB short for double-buffered)",
-                              (unsigned long long) (short_b >> 20));
-            round = -1;
-            continue;
-        }
         if (!lent) {
             basalt::log::warn("basalt mistral5", "prompt path: %llu MiB short after %d lends (%d experts a layer off the card)",
                               (unsigned long long) (short_b >> 20), round, most);
-            tier->reclaim(err, true);
-            tier->grow();
-            m_.experts()->prompt_begin(st, err);
-            err = "no room on the card for the prompt path (" + std::to_string(short_b >> 20) + " MiB short)";
-            return false;
+            return fallback();
         }
         tier->settle();
         most = most_off();
     }
-    if (!m_.experts()->prompt_begin(st, err) || cudaStreamSynchronize(st) != cudaSuccess) return false;
-    if (!alloc_all(err)) return false;
-    if (peer_cand >= 0 && alloc_peer(peer_cand, err)) {
-        basalt::log::info("basalt mistral5", "prompt path: peer GPU %d parallel prefill enabled (cap %lld pairs, staging %d RAM experts/layer)",
-                          peer_cand, (long long) peer_cap_, most);
-    } else if (peer_cand >= 0) {
-        // Fallback: peer GPU could not allocate workspace; recompute most_off including peer experts
-        peer_cand = -1;
-        most = 0;
-        for (int l = 0; l < NL; ++l) {
-            int n = 0;
-            for (int e = 0; e < NE; ++e) n += tier->locate(l, e).dev == nullptr;
-            most = std::max(most, n);
-        }
-    }
-    stage_n_ = most;
-    if (most > 0) {
-        const size_t bytes = (size_t) stage_bufs_ * (size_t) most * slot + 4096;   // zeroed past the last blob: the products read past it
-        if (cudaMalloc((void**) &staging_, bytes) != cudaSuccess || cudaMemset(staging_, 0, bytes) != cudaSuccess) {
-            cudaGetLastError();
-            staging_ = nullptr;
-            free_all();
-            err = "no device memory for the prompt's staging of the experts off the card (" + std::to_string(bytes >> 20) + " MiB)";
+    // The chunks keep the single-chunk row boundaries (each takes the rows one chunk after the other would), so a pass of
+    // several reads the same numbers. Their streams were lent room above where the tier could give it; else the room left.
+    int pass = 1;
+    if (most > 0 && rows > rows_) {
+        size_t free_b = 0, total_b = 0;
+        if (core::gpu_mem_info(&free_b, &total_b) != cudaSuccess) {
+            err = "cannot query free memory for prompt passes";
             return false;
         }
+        const uint64_t need = tier->free_floor() + own + 2 * (uint64_t) most * slot;
+        free_b += tier->lent_bytes();
+        const uint64_t spare = free_b > need ? free_b - need : 0;
+        pass = (int) std::min<uint64_t>({(uint64_t) kMaxPass, 1 + spare / (rows_ * pass_row_bytes(g)),
+                                        (uint64_t) ((rows + rows_ - 1) / rows_)});
     }
+    if (!m_.experts()->prompt_begin(st, err) || cudaStreamSynchronize(st) != cudaSuccess) return false;
+    bufs_.base = tier->lent_data();
+    // If sharing saves the entire loan, the allocations fit outside it. Protect even its last slot.
+    const uint64_t loan = tier->lent_bytes();
+    const bool protect = loan && loan <= savings();
+    bufs_.left = protect ? 0 : loan;
+    stage_n_ = most;
+    const cudaError_t status = alloc_all();
+    if (status != cudaSuccess) {
+        cudaGetLastError();
+        if (status == cudaErrorMemoryAllocation) return fallback();
+        free_all();
+        err = std::string("cannot prepare the prompt buffers: ") + cudaGetErrorString(status);
+        return false;
+    }
+    pass_streams_.assign(1, w_->streams);
+    pass_io_.assign(1, w_->io);
+    for (int s = 1; s < pass; ++s) {
+        bool ok = true;
+        float* sb = (float*) bufs_.take((size_t) rows_ * kStreams * g.n_embd * 4, ok);
+        int32_t* io = ok ? (int32_t*) bufs_.take((size_t) 2 * rows_ * 4, ok) : nullptr;
+        if (!ok) {   // fewer chunks a pass: those that fit
+            if (cudaGetLastError() == cudaErrorMemoryAllocation) break;
+            free_all();
+            err = "cannot allocate the prompt pass";
+            return false;
+        }
+        pass_streams_.push_back(sb);
+        pass_io_.push_back(io);
+    }
+    if (pass_cap() > 1)
+        basalt::log::info("basalt mistral5", "prompt path: passes of %d chunks of %d rows (the experts off the card copied in once a "
+                          "pass)", pass_cap(), rows_);
     bk::NativeExpertLayout L = bk::native_expert_layout(kTypeMxfp4, kTypeMxfp4, g.n_latent, g.n_ff_exp);
     bk::native_expert_gateless(L, g.clamp);
+    const uint64_t untouched = protect ? loan : bufs_.left;
+    int reused = 0, ready = 0;
     ram_.assign((size_t) NL, {});
-    std::vector<const void*> up((size_t) NL * NE, nullptr), dn((size_t) NL * NE, nullptr);
-    std::vector<const void*> p_up((size_t) NL * NE, nullptr), p_dn((size_t) NL * NE, nullptr);
-    std::vector<uint8_t> is_peer((size_t) NL * NE, 0);
+    std::vector<const void*> up((size_t) NL * NE), dn((size_t) NL * NE);
     for (int l = 0; l < NL; ++l) {
-        int k = 0;
+        int k = 0, nb = 0, tail = stage_n_;
+        const int occupied = l < 2 ? 0 : (int) ram_[(size_t) l - 2].size();
         for (int e = 0; e < NE; ++e) {
             const core::ExpertTier::Source src = tier->locate(l, e);
-            if (peer_on_ && !src.dev && src.peer) {
-                is_peer[(size_t) l * NE + e] = 1;
-                p_up[(size_t) l * NE + e] = src.peer;
-                p_dn[(size_t) l * NE + e] = src.peer + L.down_off;
-                continue;
-            }
             const uint8_t* dev = src.dev;
             if (!dev) {
-                const int sb = stage_bufs_ == 1 ? 0 : (l & 1);
-                dev = staging_ + ((size_t) sb * stage_n_ + k) * slot;
-                const uint8_t* from = src.peer ? src.peer : tier->host_blob(l, e);
-                ram_[(size_t) l].push_back({k++, from, m_.pack().experts[(size_t) l].blob_bytes});
+                dev = tier->lent_copy(l, e, untouched);
+                if (dev) ++reused;
+            }
+            if (!dev) {
+                Staged x{0, tier->host_blob(l, e), m_.pack().experts[(size_t) l].blob_bytes};
+                x.batch = x.host && tier->pinned_blob(l, e) != nullptr;
+                if (!x.host) {   // a second card's home
+                    if (!src.peer || nb >= bounce_.n) {
+                        free_all();
+                        err = "expert " + std::to_string(e) + " of layer " + std::to_string(l) + " has no place to copy from";
+                        return false;
+                    }
+                    x.peer = src.peer, x.card = tier->peer_card_index(l), x.bk = nb++;
+                }
+                // Layers 0 and 1 start at the front of each staging half. Store displaced
+                // copies for layers 2 and 3 at the back, clear of the first layer in that half.
+                const uint8_t* save = nullptr;
+                if (l < staged_layers && x.host && tail > occupied) {
+                    const uint8_t* src_ptr = tier->lent_copy(l, e, loan);
+                    const uintptr_t src_addr = (uintptr_t) src_ptr, begin = (uintptr_t) staging_;
+                    // The initial clear has already consumed any slot overlapping staging.
+                    if (src_ptr && (src_addr + x.bytes <= begin || src_addr >= begin + staging_bytes())) save = src_ptr;
+                }
+                x.k = save && l >= 2 ? --tail : k++;
+                uint8_t* to = staging_ + ((size_t) (l & 1) * stage_n_ + x.k) * slot;
+                dev = to;
+                if (save) {
+                    if (cudaMemcpyAsync(to, save, x.bytes, cudaMemcpyDeviceToDevice, copy_) != cudaSuccess) {
+                        free_all();
+                        err = "cannot stage a displaced expert";
+                        return false;
+                    }
+                    x.ready = true;
+                    ++ready;
+                }
+                ram_[(size_t) l].push_back(x);
             }
             up[(size_t) l * NE + e] = dev;
             dn[(size_t) l * NE + e] = dev + L.down_off;
         }
     }
+    if (ready) {
+        basalt::log::info("basalt mistral5", "prompt path: %d first-pass experts staged on the card", ready);
+        if (cudaStreamSynchronize(copy_) != cudaSuccess) {
+            free_all();
+            err = "cannot finish staging displaced experts";
+            return false;
+        }
+    }
+    if (reused)
+        basalt::log::info("basalt mistral5", "prompt path: reading %d experts from the unused %llu MiB of the loan", reused,
+                          (unsigned long long) (untouched >> 20));
     cudaMemcpyAsync((void*) up_ptrs_, up.data(), up.size() * sizeof(void*), cudaMemcpyHostToDevice, st);
     cudaMemcpyAsync((void*) dn_ptrs_, dn.data(), dn.size() * sizeof(void*), cudaMemcpyHostToDevice, st);
-    if (peer_on_) {
-        cudaMemcpyAsync(is_peer_dev_, is_peer.data(), is_peer.size(), cudaMemcpyHostToDevice, st);
-        const core::OnDevice od(peer_dev_);
-        cudaMemcpyAsync((void*) peer_up_ptrs_, p_up.data(), p_up.size() * sizeof(void*), cudaMemcpyHostToDevice, peer_stream_);
-        cudaMemcpyAsync((void*) peer_dn_ptrs_, p_dn.data(), p_dn.size() * sizeof(void*), cudaMemcpyHostToDevice, peer_stream_);
-        cudaStreamSynchronize(peer_stream_);
-    }
     if (cudaStreamSynchronize(st) != cudaSuccess) {
         free_all();
         err = "cannot write the prompt's expert tables";
@@ -474,12 +451,29 @@ bool PromptPath::end(cudaStream_t st, std::string& err) {
     if (!began_) return true;
     began_ = false;
     cudaStreamSynchronize(st);
-    cudaStreamSynchronize(copy_);
     free_all();
+    return restore_tier(st, err);
+}
+
+uint64_t PromptPath::held_bytes() const {
+    if (!began_) return 0;
+    return work_bytes(rows_) + (staging_ ? staging_bytes() : 0);
+}
+
+bool PromptPath::restore_tier(cudaStream_t st, std::string& err) {
     core::ExpertTier* tier = m_.tier();
-    if (!tier->reclaim(err, true)) return false;
+    // Only a capacity shortfall can leave the copies lent. Decode windows can still read the experts from RAM.
+    bool no_room = false;
+    if (!tier->reclaim(err, true, &no_room)) {
+        if (!no_room) return false;
+        basalt::log::warn("basalt mistral5", "the caches kept part of the expert copies: %s", err.c_str());
+        err.clear();
+    }
     tier->grow();
-    return m_.experts()->prompt_begin(st, err) && cudaStreamSynchronize(st) == cudaSuccess;
+    if (!m_.experts()->prompt_begin(st, err)) return false;
+    if (cudaStreamSynchronize(st) == cudaSuccess) return true;
+    err = "cannot restore the expert tables after the prompt";
+    return false;
 }
 
 void PromptPath::stage(const int32_t* tokens, int rows, int64_t pos0, cudaStream_t st) {
@@ -494,121 +488,394 @@ void PromptPath::stage(const int32_t* tokens, int rows, int64_t pos0, cudaStream
     cudaEventRecord(staged_, st);
 }
 
-void PromptPath::issue(int l) {
-    const int b = stage_bufs_ == 1 ? 0 : (l & 1);
+void PromptPath::issue(int l, int rows) {
+    const int b = l & 1;
     const uint64_t slot = m_.stage_slot();
     cudaStreamWaitEvent(copy_, done_[b], 0);
+    // a layer's second-card homes are all on one card; where it reaches the main card they go card to card (below)
+    int card = -1;
     for (const Staged& x : ram_[(size_t) l])
-        cudaMemcpyAsync(staging_ + ((size_t) b * stage_n_ + x.k) * slot, x.host, x.bytes, cudaMemcpyDefault, copy_);
+        if (!x.host) {
+            card = x.card;
+            break;
+        }
+    const bool direct = card >= 0 && !direct_.empty() && direct_[(size_t) card];
+    // otherwise a second card's homes go out to the bounce first, on its own link, once the copies in of this half before have landed
+    if (card >= 0 && !direct) {
+        cudaSetDevice(m_.tier()->peers()[(size_t) card]->device());
+        cudaStreamWaitEvent(bounce_.st[(size_t) card], copied_[b], 0);
+        for (const Staged& x : ram_[(size_t) l]) {
+            if (x.host) continue;
+            batch_dst_.push_back(bounce_slot(b, x.bk));
+            batch_src_.push_back(x.peer);
+            batch_len_.push_back(x.bytes);
+        }
+        flush_copies(cudaMemcpyDeviceToHost, bounce_.st[(size_t) card]);
+        cudaEventRecord(bounce_.out[(size_t) card * 2 + b], bounce_.st[(size_t) card]);
+        cudaSetDevice(m_.device());
+    }
+    const auto queue = [&](int half, const Staged& x) {
+        batch_dst_.push_back(staging_ + ((size_t) half * stage_n_ + x.k) * slot);
+        batch_src_.push_back(x.host);
+        batch_len_.push_back(x.bytes);
+    };
+    for (Staged& x : ram_[(size_t) l]) {
+        if (!x.host) continue;
+        if (x.ready) {
+            x.ready = false;
+        } else if (x.batch) {
+            queue(b, x);
+        } else {
+            uint8_t* to = staging_ + ((size_t) b * stage_n_ + x.k) * slot;
+            cudaMemcpyAsync(to, x.host, x.bytes, cudaMemcpyHostToDevice, copy_);
+        }
+    }
+    // Both halves are free at the start of a pass. On wide chunks the dense blocks can
+    // cover a full layer of transfers. Fill a short first batch from the second layer.
+    if (l == 0 && rows >= kHomeChunk && ram_.size() > 1 && m_.tier()->peers().empty()) {
+        cudaStreamWaitEvent(copy_, done_[1], 0);
+        for (Staged& x : ram_[1]) {
+            if (batch_dst_.size() >= (size_t) stage_n_) break;
+            if (x.ready || !x.batch) continue;
+            queue(1, x);
+            x.ready = true;
+        }
+    }
+    flush_copies(cudaMemcpyHostToDevice, copy_);   // before the wait below: they run while the second card's leg out is on its link
+    if (direct) {   // one hop: the second card's memory into the staging, on the main card's copy stream
+        for (const Staged& x : ram_[(size_t) l]) {
+            if (x.host) continue;
+            batch_dst_.push_back(staging_ + ((size_t) b * stage_n_ + x.k) * slot);
+            batch_src_.push_back(x.peer);
+            batch_len_.push_back(x.bytes);
+        }
+        flush_copies(cudaMemcpyDeviceToDevice, copy_);
+    } else if (card >= 0) {
+        cudaStreamWaitEvent(copy_, bounce_.out[(size_t) card * 2 + b], 0);
+        for (const Staged& x : ram_[(size_t) l]) {
+            if (x.host) continue;
+            batch_dst_.push_back(staging_ + ((size_t) b * stage_n_ + x.k) * slot);
+            batch_src_.push_back(bounce_slot(b, x.bk));
+            batch_len_.push_back(x.bytes);
+        }
+        flush_copies(cudaMemcpyHostToDevice, copy_);
+    }
     cudaEventRecord(copied_[b], copy_);
 }
 
+// The listed copies on `st` as one batched call: one call for a layer's hundreds of experts costs the host far less than a call
+// each, which leaves the launches of the kernels behind it waiting. Where the runtime has no batched copy, or refuses the list,
+// they go one by one, and so from then on in that direction. The bytes and where they land are the same either way.
+void PromptPath::flush_copies(cudaMemcpyKind kind, cudaStream_t st) {
+    if (batch_dst_.empty()) return;
+    bool& ok = batch_ok_[kind == cudaMemcpyDeviceToHost ? 0 : kind == cudaMemcpyHostToDevice ? 1 : 2];
+    if (!(ok && core::memcpy_batch_async(batch_dst_, batch_src_, batch_len_, st))) {
+        ok = false;
+        for (size_t i = 0; i < batch_dst_.size(); ++i) cudaMemcpyAsync(batch_dst_[i], batch_src_[i], batch_len_[i], kind, st);
+    }
+    batch_dst_.clear();
+    batch_src_.clear();
+    batch_len_.clear();
+}
+
 void PromptPath::start(cudaStream_t st) {
-    if (!staging_) return;
-    for (int b = 0; b < stage_bufs_; ++b) cudaEventRecord(done_[b], st);
-    for (int l = 0; l < std::min(stage_bufs_, m_.geo().n_moe); ++l) issue(l);
+    first_pending_ = staging_ && m_.geo().n_moe > 0;
+    if (!first_pending_) return;
+    cudaEventRecord(done_[0], st);   // the previous pass has finished reading both buffers
+    cudaEventRecord(done_[1], st);
+}
+
+// The one-matrix plan of a chunk's `rows` rows (bounds {0, rows} and its GEMM blocks), written when the rows change.
+void PromptPath::plan_rows(int rows, cudaStream_t st) {
+    if (rows == plan_rows_) return;
+    const int32_t b[2] = {0, rows};
+    cudaMemcpyAsync(bounds1_, b, 8, cudaMemcpyHostToDevice, st);   // pageable: copied before the call returns
+    mx::plan_blocks(bounds1_, 1, blk1_, st);
+    plan_rows_ = rows;
+}
+
+mx::Product PromptPath::one(const Mx8& m, const void* act, int rows) const {
+    mx::Product p;
+    p.base = m.w;
+    p.w_rows = m.rows;
+    p.w_cols = m.K;
+    p.n = 1;
+    p.act = act;
+    p.act_rows = rows;
+    p.bounds = bounds1_;
+    p.blk_off = blk1_;
+    p.blocks = mx::max_blocks(rows, 1);
+    return p;
 }
 
 void PromptPath::mx8(const Mx8& m, const float* x, int rows, float* y, cudaStream_t st) {
 #if defined(BASALT_CUDA_CC) && BASALT_CUDA_CC < 100
-    if (m.K % 128 == 0 && wb_ != nullptr) {
-        bk::f32_to_bf16_bulk(x, xb_, (int64_t) rows * m.K, st);
-        const cublasHandle_t h = (cublasHandle_t) blas_;
-        cublasSetStream(h, st);
-        cublasSetWorkspace(h, blas_ws_, kBlasWorkspace);
-        const float one = 1.0f, zero = 0.0f;
-        const int64_t max_r = std::max<int64_t>(1, kMx8Bf16Elems / m.K);
-        const size_t row_bytes = (size_t) (m.K >> 7) * 132;
-        for (int64_t r0 = 0; r0 < m.rows; r0 += max_r) {
-            const int64_t sr = std::min(max_r, m.rows - r0);
-            mxfp8_to_bf16(m.w + (size_t) r0 * row_bytes, wb_, sr, m.K, st);
-            const cublasStatus_t e = cublasGemmEx(h, CUBLAS_OP_T, CUBLAS_OP_N, (int) sr, rows, (int) m.K, &one,
-                                                  wb_, CUDA_R_16BF, (int) m.K,
-                                                  xb_, CUDA_R_16BF, (int) m.K,
-                                                  &zero, y + r0, CUDA_R_32F, (int) m.rows,
-                                                  CUBLAS_COMPUTE_32F, CUBLAS_GEMM_DEFAULT);
-            if (e != CUBLAS_STATUS_SUCCESS)
-                throw std::runtime_error("mistral5 prompt mx8 cuBLAS status " + std::to_string((int) e));
+    if (m.K % 128 == 0 && eb_.xq_h != nullptr) {
+        const size_t total_b = ExpertBufs::hidden_bytes(m_.geo(), rows_);
+        const size_t xb_b = (((size_t) rows * (size_t) m.K * 2) + 255) & ~(size_t) 255;
+        if (total_b > xb_b + (size_t) m.K * 2 * 16) {
+            auto* xb = static_cast<uint16_t*>(eb_.xq_h);
+            auto* wb = reinterpret_cast<uint16_t*>(static_cast<uint8_t*>(eb_.xq_h) + xb_b);
+            const int64_t wb_elems = std::min<int64_t>(8ll * 1024 * 1024, (int64_t) ((total_b - xb_b) / 2));
+            if (x) {
+                bk::f32_to_bf16_bulk(x, xb, (int64_t) rows * m.K, st);
+            } else {
+                void* planes = y == w_->upd ? out_act_ : act_;
+                mxfp8_planes_to_bf16(planes, xb, rows, m.K, st);
+            }
+            const int64_t max_r = std::max<int64_t>(1, wb_elems / m.K);
+            const size_t row_bytes = (size_t) (m.K >> 7) * 132;
+            const cublasHandle_t h = (cublasHandle_t) blas_;
+            cublasSetStream(h, st);
+            cublasSetWorkspace(h, blas_ws_, kBlasWorkspace);
+            const float one = 1.0f, zero = 0.0f;
+            for (int64_t r0 = 0; r0 < m.rows; r0 += max_r) {
+                const int64_t sr = std::min(max_r, m.rows - r0);
+                mxfp8_to_bf16(m.w + (size_t) r0 * row_bytes, wb, sr, m.K, st);
+                const cublasStatus_t e = cublasGemmEx(h, CUBLAS_OP_T, CUBLAS_OP_N, (int) sr, rows, (int) m.K, &one,
+                                                      wb, CUDA_R_16BF, (int) m.K, xb, CUDA_R_16BF, (int) m.K, &zero,
+                                                      y + r0, CUDA_R_32F, (int) m.rows, CUBLAS_COMPUTE_32F, CUBLAS_GEMM_DEFAULT);
+                if (e != CUBLAS_STATUS_SUCCESS) throw std::runtime_error("mistral5 prompt mx8 bf16: cuBLAS " + std::to_string((int) e));
+            }
+            return;
         }
-        return;
     }
 #endif
-    if (loaded_.insert({kTypeMxfp8, m.rows}).second) mmq::load(kTypeMxfp8, m.rows);
-    if (bounds1_rows_ != rows) {
-        int32_t* slot = bounds1_h_ + (size_t) (bounds1_slot_++ % kBoundsSlots) * 2;
-        slot[0] = 0;
-        slot[1] = rows;
-        cudaMemcpyAsync(bounds1_, slot, 8, cudaMemcpyHostToDevice, st);
-        bounds1_rows_ = rows;
+    void* planes = y == w_->upd ? out_act_ : act_;
+    if (x) mx::quantize_tokens(x, rows, m.K, m.K, planes, st);
+    mx8_planes(m, planes, rows, y, st);
+}
+
+void PromptPath::gdp_input(const GdpWeights& g, const uint16_t* xa, int rows, float* proj, float* ab, int64_t ld,
+                           cudaStream_t st) {
+#if defined(BASALT_CUDA_CC) && BASALT_CUDA_CC < 100
+    if (g.in.K % 128 == 0 && eb_.xq_h != nullptr) {
+        const size_t total_b = ExpertBufs::hidden_bytes(m_.geo(), rows_);
+        const int64_t wb_elems = std::min<int64_t>(8ll * 1024 * 1024, (int64_t) (total_b / 2));
+        if (wb_elems >= g.in.K) {
+            auto* wb = static_cast<uint16_t*>(eb_.xq_h);
+            const int64_t max_r = std::max<int64_t>(1, wb_elems / g.in.K);
+            const size_t row_bytes = (size_t) (g.in.K >> 7) * 132;
+            const cublasHandle_t h = (cublasHandle_t) blas_;
+            cublasSetStream(h, st);
+            cublasSetWorkspace(h, blas_ws_, kBlasWorkspace);
+            const float one = 1.0f, zero = 0.0f;
+            for (int64_t r0 = 0; r0 < g.in.rows; r0 += max_r) {
+                const int64_t sr = std::min(max_r, g.in.rows - r0);
+                mxfp8_to_bf16(g.in.w + (size_t) r0 * row_bytes, wb, sr, g.in.K, st);
+                const cublasStatus_t e = cublasGemmEx(h, CUBLAS_OP_T, CUBLAS_OP_N, (int) sr, rows, (int) g.in.K, &one,
+                                                      wb, CUDA_R_16BF, (int) g.in.K, xa, CUDA_R_16BF, (int) g.in.K, &zero,
+                                                      proj + r0, CUDA_R_32F, (int) g.in.rows, CUBLAS_COMPUTE_32F, CUBLAS_GEMM_DEFAULT);
+                if (e != CUBLAS_STATUS_SUCCESS) throw std::runtime_error("mistral5 prompt gdp_in bf16: cuBLAS " + std::to_string((int) e));
+            }
+            gemm_xb(g.ab.w, g.ab.rows, g.ab.K, xa, rows, ab, ld, false, st);
+            return;
+        }
     }
-    mmq::quantize(x, nullptr, xq_, kTypeMxfp8, m.K, m.K, rows, st);
-    mmq::Product p;
-    p.w = m.w;
-    p.type = kTypeMxfp8;
-    p.w_rows = m.rows;
-    p.w_cols = m.K;
-    p.expert_bytes = 0;
-    p.n = 1;
-    p.xq = xq_;
-    p.bounds = bounds1_;
-    p.ids = iota_;
-    p.total_rows = rows;
-    p.max_rows = rows;
+#endif
+    // The decay records can reuse the MXFP8 planes once the input projection has read them.
+    mx8_planes(g.in, xa + rows * g.in.K, rows, proj, st);
+    gemm_xb(g.ab.w, g.ab.rows, g.ab.K, xa, rows, ab, ld, false, st);
+}
+
+void PromptPath::mx8_planes(const Mx8& m, const void* planes, int rows, float* y, cudaStream_t st) {
+#if defined(BASALT_CUDA_CC) && BASALT_CUDA_CC < 100
+    if (m.K % 128 == 0 && eb_.xq_h != nullptr) {
+        const size_t total_b = ExpertBufs::hidden_bytes(m_.geo(), rows_);
+        const size_t xb_b = (((size_t) rows * (size_t) m.K * 2) + 255) & ~(size_t) 255;
+        if (total_b > xb_b + (size_t) m.K * 2 * 16) {
+            auto* xb = static_cast<uint16_t*>(eb_.xq_h);
+            auto* wb = reinterpret_cast<uint16_t*>(static_cast<uint8_t*>(eb_.xq_h) + xb_b);
+            const int64_t wb_elems = std::min<int64_t>(8ll * 1024 * 1024, (int64_t) ((total_b - xb_b) / 2));
+            mxfp8_planes_to_bf16(planes, xb, rows, m.K, st);
+            const int64_t max_r = std::max<int64_t>(1, wb_elems / m.K);
+            const size_t row_bytes = (size_t) (m.K >> 7) * 132;
+            const cublasHandle_t h = (cublasHandle_t) blas_;
+            cublasSetStream(h, st);
+            cublasSetWorkspace(h, blas_ws_, kBlasWorkspace);
+            const float one = 1.0f, zero = 0.0f;
+            for (int64_t r0 = 0; r0 < m.rows; r0 += max_r) {
+                const int64_t sr = std::min(max_r, m.rows - r0);
+                mxfp8_to_bf16(m.w + (size_t) r0 * row_bytes, wb, sr, m.K, st);
+                const cublasStatus_t e = cublasGemmEx(h, CUBLAS_OP_T, CUBLAS_OP_N, (int) sr, rows, (int) m.K, &one,
+                                                      wb, CUDA_R_16BF, (int) m.K, xb, CUDA_R_16BF, (int) m.K, &zero,
+                                                      y + r0, CUDA_R_32F, (int) m.rows, CUBLAS_COMPUTE_32F, CUBLAS_GEMM_DEFAULT);
+                if (e != CUBLAS_STATUS_SUCCESS) throw std::runtime_error("mistral5 prompt mx8_planes bf16: cuBLAS " + std::to_string((int) e));
+            }
+            return;
+        }
+    }
+#endif
+    plan_rows(rows, st);
+    mx::Product p = one(m, planes, rows);
     p.dst = y;
     p.ld_dst = m.rows;
-    mmq_->run(p, st);
+    mx::run(p, st);
+}
+
+void PromptPath::mlp(const Mx8& up, const Mx8& down, int rows, float* y, cudaStream_t st) {
+#if defined(BASALT_CUDA_CC) && BASALT_CUDA_CC < 100
+    if (up.K % 128 == 0 && down.K % 128 == 0 && eb_.xq_h != nullptr) {
+        const size_t total_b = ExpertBufs::hidden_bytes(m_.geo(), rows_);
+        const size_t xb_b = (((size_t) rows * (size_t) std::max(up.K, down.K) * 2) + 255) & ~(size_t) 255;
+        const size_t hf_b = (((size_t) rows * (size_t) up.rows * 4) + 255) & ~(size_t) 255;
+        if (total_b > xb_b + hf_b + (size_t) std::max(up.K, down.K) * 2 * 16) {
+            auto* base = static_cast<uint8_t*>(eb_.xq_h);
+            auto* xb = reinterpret_cast<uint16_t*>(base);
+            auto* hf = reinterpret_cast<float*>(base + xb_b);
+            auto* wb = reinterpret_cast<uint16_t*>(base + xb_b + hf_b);
+            const int64_t wb_elems = std::min<int64_t>(8ll * 1024 * 1024, (int64_t) ((total_b - xb_b - hf_b) / 2));
+            mxfp8_planes_to_bf16(input_planes(), xb, rows, up.K, st);
+            const cublasHandle_t h = (cublasHandle_t) blas_;
+            cublasSetStream(h, st);
+            cublasSetWorkspace(h, blas_ws_, kBlasWorkspace);
+            const float one = 1.0f, zero = 0.0f;
+            {
+                const int64_t max_r = std::max<int64_t>(1, wb_elems / up.K);
+                const size_t row_bytes = (size_t) (up.K >> 7) * 132;
+                for (int64_t r0 = 0; r0 < up.rows; r0 += max_r) {
+                    const int64_t sr = std::min(max_r, up.rows - r0);
+                    mxfp8_to_bf16(up.w + (size_t) r0 * row_bytes, wb, sr, up.K, st);
+                    const cublasStatus_t e = cublasGemmEx(h, CUBLAS_OP_T, CUBLAS_OP_N, (int) sr, rows, (int) up.K, &one,
+                                                          wb, CUDA_R_16BF, (int) up.K, xb, CUDA_R_16BF, (int) up.K, &zero,
+                                                          hf + r0, CUDA_R_32F, (int) up.rows, CUBLAS_COMPUTE_32F, CUBLAS_GEMM_DEFAULT);
+                    if (e != CUBLAS_STATUS_SUCCESS) throw std::runtime_error("mistral5 prompt mlp up bf16: cuBLAS " + std::to_string((int) e));
+                }
+            }
+            relu2_to_bf16(hf, xb, (int64_t) rows * up.rows, m_.geo().clamp, st);
+            {
+                const int64_t max_r = std::max<int64_t>(1, wb_elems / down.K);
+                const size_t row_bytes = (size_t) (down.K >> 7) * 132;
+                for (int64_t r0 = 0; r0 < down.rows; r0 += max_r) {
+                    const int64_t sr = std::min(max_r, down.rows - r0);
+                    mxfp8_to_bf16(down.w + (size_t) r0 * row_bytes, wb, sr, down.K, st);
+                    const cublasStatus_t e = cublasGemmEx(h, CUBLAS_OP_T, CUBLAS_OP_N, (int) sr, rows, (int) down.K, &one,
+                                                          wb, CUDA_R_16BF, (int) down.K, xb, CUDA_R_16BF, (int) down.K, &zero,
+                                                          y + r0, CUDA_R_32F, (int) down.rows, CUBLAS_COMPUTE_32F, CUBLAS_GEMM_DEFAULT);
+                    if (e != CUBLAS_STATUS_SUCCESS) throw std::runtime_error("mistral5 prompt mlp down bf16: cuBLAS " + std::to_string((int) e));
+                }
+            }
+            return;
+        }
+    }
+#endif
+    plan_rows(rows, st);
+    mx::Product u = one(up, input_planes(), rows);
+    u.relu2_act = eb_.xq_h;   // H [rows][up.rows] in MXFP8 planes straight from the product
+    u.relu2_rows = rows;
+    u.relu2_cap = m_.geo().clamp;
+    mx::run(u, st);
+    mx::Product d = one(down, eb_.xq_h, rows);
+    d.dst = y;
+    d.ld_dst = down.rows;
+    mx::run(d, st);
 }
 
 void PromptPath::bf16(const uint16_t* w, int64_t n_out, int64_t K, const float* x, int rows, float* y, int64_t ld_y,
                       cudaStream_t st) {
     if (K > m_.geo().n_embd) throw std::runtime_error("mistral5 prompt bf16: K past the model width");
-    bk::f32_to_bf16_bulk(x, xb_, (int64_t) rows * K, st);
+    bk::f32_to_bf16_bulk(x, act_, (int64_t) rows * K, st);
+    gemm_xb(w, n_out, K, act_, rows, y, ld_y, false, st);
+}
+
+// y [rows][ld_y] (+)= x [rows][K] . w^T on the BF16 tensor cores, FP32 accumulation.
+void PromptPath::gemm_xb(const uint16_t* w, int64_t n_out, int64_t K, const uint16_t* x, int rows, float* y, int64_t ld_y,
+                         bool accumulate, cudaStream_t st) {
     const cublasHandle_t h = (cublasHandle_t) blas_;
     cublasSetStream(h, st);
     cublasSetWorkspace(h, blas_ws_, kBlasWorkspace);
-    const float one = 1.0f, zero = 0.0f;
+    const float one = 1.0f, beta = accumulate ? 1.0f : 0.0f;
     const cublasStatus_t e = cublasGemmEx(h, CUBLAS_OP_T, CUBLAS_OP_N, (int) n_out, rows, (int) K, &one, w, CUDA_R_16BF, (int) K,
-                                          xb_, CUDA_R_16BF, (int) K, &zero, y, CUDA_R_32F, (int) ld_y, CUBLAS_COMPUTE_32F,
+                                          x, CUDA_R_16BF, (int) K, &beta, y, CUDA_R_32F, (int) ld_y, CUBLAS_COMPUTE_32F,
                                           CUBLAS_GEMM_DEFAULT);
     if (e != CUBLAS_STATUS_SUCCESS) throw std::runtime_error("mistral5 prompt bf16: cuBLAS status " + std::to_string((int) e));
 }
 
+void PromptPath::route(const float* x, int rows, const uint16_t* router, const float* bias, const bk::RouterArgs& ra,
+                       const uint16_t* lat_down, float* rlog, int32_t* ids, float* rw, float* lat, cudaStream_t st) {
+    const Geometry& g = m_.geo();
+    const int64_t E = g.n_embd, n = (int64_t) rows * E;
+    // A kernel's first load can wait for the copy stream. Submit the dense blocks first, then
+    // stage the first layer alongside their execution and the router's products.
+    if (first_pending_) {
+        issue(0, rows);
+        first_pending_ = false;
+    }
+    bk::f32_to_bf16_bulk(x, route_act_, n, st);
+    gemm_xb(lat_down, g.n_latent, E, route_act_, rows, lat, g.n_latent, false, st);
+    gemm_xb(router, g.n_expert, E, route_act_, rows, rlog, g.n_expert, false, st);
+    bf16_lo(x, route_act_, n, st);
+    gemm_xb(router, g.n_expert, E, route_act_, rows, rlog, g.n_expert, true, st);
+    bk::router_select(rlog, bias, rows, ra, ids, rw, st);
+}
+
+size_t ExpertBufs::hidden_bytes(const Geometry& g, int rows) {
+#if defined(BASALT_CUDA_CC) && BASALT_CUDA_CC < 100
+    return std::max((size_t) rows * (size_t) g.n_used * (size_t) g.n_ff_exp * sizeof(uint16_t),
+                    mx::act_bytes(rows, g.n_ff));
+#else
+    return std::max(mx::act_bytes((int64_t) rows * g.n_used, g.n_ff_exp), mx::act_bytes(rows, g.n_ff));
+#endif
+}
+
+void expert_products(const Geometry& g, const ExpertBufs& b, const unsigned long long* up_blobs,
+                     const unsigned long long* dn_blobs, const void* xq_lat, int64_t lat_rows, const int32_t* ids, int rows,
+                     int64_t max_pairs, float* out, cudaStream_t st) {
+    const int NE = g.n_expert, LT = g.n_latent, F = g.n_ff_exp;
+    bk::moe_sort(ids, rows, g.n_used, NE, b.sort_scr, b.bounds, b.tok, b.dst, b.exp, st);
+    mx::plan_blocks_w4(b.bounds, NE, b.blk, st);
+    mx::Product up;   // W4A8: the experts' MXFP4 codes widened to E4M3 on the FP8 block-scaled MMA
+    up.blobs = up_blobs;
+    up.w_rows = F;
+    up.w_cols = LT;
+    up.n = NE;
+    up.act = xq_lat;
+    up.act_rows = lat_rows;
+    up.bounds = b.bounds;
+    up.blk_off = b.blk;
+    up.blocks = mx::max_blocks_w4(max_pairs, NE);
+    up.ids = b.tok;
+    up.w_mxfp4 = true;
+    up.relu2_act = b.xq_h;   // the squared ReLU rounded to MXFP8 in the product's epilogue: H never lands in FP32
+    up.relu2_rows = max_pairs;
+    up.relu2_cap = g.clamp;
+    mx::run(up, st);
+    mx::Product dn = up;
+    dn.relu2_act = nullptr;
+    dn.blobs = dn_blobs;
+    dn.w_rows = LT;
+    dn.w_cols = F;
+    dn.act = b.xq_h;
+    dn.act_rows = max_pairs;
+    dn.ids = nullptr;
+    dn.dst_ids = b.dst;
+    dn.dst = out;
+    dn.ld_dst = LT;
+    mx::run(dn, st);
+}
+
 void PromptPath::experts(int l, const float* lat, const int32_t* ids, int rows, float* out, cudaStream_t st) {
     const Geometry& g = m_.geo();
-    const int NE = g.n_expert, k = g.n_used, LT = g.n_latent, F = g.n_ff_exp, P = rows * k;
-    const int sb = stage_bufs_ == 1 ? 0 : (l & 1);
+    const int NE = g.n_expert, LT = g.n_latent;
 #if defined(BASALT_CUDA_CC) && BASALT_CUDA_CC < 100
-    bk::f32_to_bf16_bulk(lat, lat_bf16_, (int64_t) rows * LT, st);
-    const int32_t* main_ids = ids;
-    if (peer_on_) {
-        split_peer_ids(ids, is_peer_dev_ + (size_t) l * NE, P, ids_main_, ids_peer_tmp_, tok_, st);
-        cudaMemcpyPeerAsync(peer_lat_bf16_, peer_dev_, lat_bf16_, main_dev_, (size_t) rows * LT * 2, st);
-        cudaMemcpyPeerAsync(peer_ids_, peer_dev_, ids_peer_tmp_, main_dev_, (size_t) P * 4, st);
-        cudaEventRecord(ev_peer_in_, st);
-        {
-            const core::OnDevice od(peer_dev_);
-            cudaStreamWaitEvent(peer_stream_, ev_peer_in_, 0);
-            bk::moe_sort(peer_ids_, rows, k, NE, peer_sort_scr_, peer_bounds_, peer_tok_, peer_dst_, peer_exp_, peer_stream_);
-            cudaMemcpyAsync(peer_n_h_, peer_bounds_ + NE, 4, cudaMemcpyDeviceToHost, peer_stream_);
-            cudaEventRecord(ev_peer_cnt_, peer_stream_);
-        }
-        main_ids = ids_main_;
-    }
-    bk::moe_sort(main_ids, rows, k, NE, sort_scr_, bounds_, tok_, dst_, exp_, st);
-    w4bf16_plan_blocks(bounds_, NE, blk_, st);
-    if (staging_) cudaStreamWaitEvent(st, copied_[sb], 0);
+    const int F = g.n_ff_exp;
+    const int64_t P = (int64_t) rows * g.n_used;
+    bk::f32_to_bf16_bulk(lat, route_act_, (int64_t) rows * LT, st);
+    bk::moe_sort(ids, rows, g.n_used, NE, eb_.sort_scr, eb_.bounds, eb_.tok, eb_.dst, eb_.exp, st);
+    w4bf16_plan_blocks(eb_.bounds, NE, eb_.blk, st);
+    if (staging_) cudaStreamWaitEvent(st, copied_[l & 1], 0);
     {
         W4Bf16Args up;
         up.w_ptrs = up_ptrs_ + (size_t) l * NE;
         up.n = NE;
         up.w_rows = F;
         up.w_cols = LT;
-        up.x_bf16 = lat_bf16_;
-        up.bounds = bounds_;
-        up.blk_off = blk_;
+        up.x_bf16 = route_act_;
+        up.bounds = eb_.bounds;
+        up.blk_off = eb_.blk;
         up.blocks = w4bf16_max_blocks(P, NE);
-        up.ids = tok_;
-        up.dst_bf16 = h_bf16_;
+        up.ids = eb_.tok;
+        up.dst_bf16 = static_cast<uint16_t*>(eb_.xq_h);
         up.ld_dst = F;
         up.clamp = g.clamp;
         w4bf16_gemm(up, st);
@@ -618,130 +885,27 @@ void PromptPath::experts(int l, const float* lat, const int32_t* ids, int rows, 
         dn.n = NE;
         dn.w_rows = LT;
         dn.w_cols = F;
-        dn.x_bf16 = h_bf16_;
-        dn.bounds = bounds_;
-        dn.blk_off = blk_;
+        dn.x_bf16 = static_cast<uint16_t*>(eb_.xq_h);
+        dn.bounds = eb_.bounds;
+        dn.blk_off = eb_.blk;
         dn.blocks = up.blocks;
-        dn.dst_ids = dst_;
+        dn.dst_ids = eb_.dst;
         dn.dst_f32 = out;
         dn.ld_dst = LT;
         w4bf16_gemm(dn, st);
     }
-    if (staging_) {   // the buffer is free for the next layer that maps to it
-        cudaEventRecord(done_[sb], st);
-        if (l + stage_bufs_ < g.n_moe) issue(l + stage_bufs_);
-    }
-    if (peer_on_) {
-        cudaEventSynchronize(ev_peer_cnt_);
-        const int64_t p_rows = peer_n_h_[0];
-        if (p_rows > 0) {
-            auto run_peer_slice = [&](int e0, int e_cnt, int64_t r_off, int64_t sub_n, const int32_t* sub_bounds) {
-                {
-                    const core::OnDevice od(peer_dev_);
-                    w4bf16_plan_blocks(sub_bounds, e_cnt, peer_blk_, peer_stream_);
-                    const int pblks = w4bf16_max_blocks(sub_n, e_cnt);
-                    W4Bf16Args pup;
-                    pup.w_ptrs = peer_up_ptrs_ + (size_t) l * NE + e0;
-                    pup.n = e_cnt;
-                    pup.w_rows = F;
-                    pup.w_cols = LT;
-                    pup.x_bf16 = peer_lat_bf16_;
-                    pup.bounds = sub_bounds;
-                    pup.blk_off = peer_blk_;
-                    pup.blocks = pblks;
-                    pup.ids = peer_tok_ + r_off;
-                    pup.dst_bf16 = peer_h_bf16_;
-                    pup.ld_dst = F;
-                    pup.clamp = g.clamp;
-                    w4bf16_gemm(pup, peer_stream_);
-
-                    W4Bf16Args pdn;
-                    pdn.w_ptrs = peer_dn_ptrs_ + (size_t) l * NE + e0;
-                    pdn.n = e_cnt;
-                    pdn.w_rows = LT;
-                    pdn.w_cols = F;
-                    pdn.x_bf16 = peer_h_bf16_;
-                    pdn.bounds = sub_bounds;
-                    pdn.blk_off = peer_blk_;
-                    pdn.blocks = pblks;
-                    pdn.dst_f32 = peer_out_;
-                    pdn.ld_dst = LT;
-                    w4bf16_gemm(pdn, peer_stream_);
-                    cudaEventRecord(ev_peer_done_, peer_stream_);
-                }
-                cudaStreamWaitEvent(st, ev_peer_done_, 0);
-                scatter_rows_f32(peer_out_, peer_dst_ + r_off, (int) sub_n, LT, out, st);
-                cudaEventRecord(ev_peer_scatter_, st);
-                {
-                    const core::OnDevice od(peer_dev_);
-                    cudaStreamWaitEvent(peer_stream_, ev_peer_scatter_, 0);
-                }
-            };
-            if (p_rows <= peer_cap_) {
-                run_peer_slice(0, NE, 0, p_rows, peer_bounds_);
-            } else {
-                {
-                    const core::OnDevice od(peer_dev_);
-                    cudaMemcpyAsync(peer_n_h_ + 1, peer_bounds_, (size_t) (NE + 1) * 4, cudaMemcpyDeviceToHost, peer_stream_);
-                    cudaStreamSynchronize(peer_stream_);
-                }
-                const int32_t* hb = peer_n_h_ + 1;
-                std::vector<int32_t> sb_vec((size_t) (NE + 1));
-                for (int e0 = 0; e0 < NE;) {
-                    while (e0 < NE && hb[e0 + 1] == hb[e0]) ++e0;
-                    if (e0 >= NE) break;
-                    int e1 = e0;
-                    while (e1 < NE && hb[e1 + 1] - hb[e0] <= peer_cap_) ++e1;
-                    const int64_t sub_n = hb[e1] - hb[e0];
-                    for (int i = 0; i <= e1 - e0; ++i) sb_vec[(size_t) i] = hb[e0 + i] - hb[e0];
-                    {
-                        const core::OnDevice od(peer_dev_);
-                        cudaMemcpyAsync(peer_sub_bounds_, sb_vec.data(), (size_t) (e1 - e0 + 1) * 4, cudaMemcpyHostToDevice, peer_stream_);
-                    }
-                    run_peer_slice(e0, e1 - e0, hb[e0], sub_n, peer_sub_bounds_);
-                    e0 = e1;
-                }
-            }
-        }
-    }
 #else
-    bk::moe_sort(ids, rows, k, NE, sort_scr_, bounds_, tok_, dst_, exp_, st);
-    prefill::mxfp8::plan_blocks(bounds_, NE, blk_, st);
-    prefill::mxfp8::quantize_tokens(lat, rows, LT, LT, xq_lat_, st);
-    if (staging_) cudaStreamWaitEvent(st, copied_[sb], 0);
-    prefill::mxfp8::Product up;   // W4A8: the experts' MXFP4 codes widened to E4M3 on the FP8 block-scaled MMA
-    up.blobs = reinterpret_cast<const unsigned long long*>(up_ptrs_ + (size_t) l * NE);
-    up.w_rows = F;
-    up.w_cols = LT;
-    up.n = NE;
-    up.act = xq_lat_;
-    up.act_rows = rows;
-    up.bounds = bounds_;
-    up.blk_off = blk_;
-    up.blocks = prefill::mxfp8::max_blocks(P, NE);
-    up.ids = tok_;
-    up.dst = h_;
-    up.ld_dst = F;
-    up.w_mxfp4 = true;
-    prefill::mxfp8::run(up, st);
-    relu2(h_, h_, (int64_t) P * F, g.clamp, st);
-    prefill::mxfp8::quantize_tokens(h_, P, F, F, xq_h_, st);
-    prefill::mxfp8::Product dn = up;
-    dn.blobs = reinterpret_cast<const unsigned long long*>(dn_ptrs_ + (size_t) l * NE);
-    dn.w_rows = LT;
-    dn.w_cols = F;
-    dn.act = xq_h_;
-    dn.act_rows = P;
-    dn.ids = nullptr;
-    dn.dst_ids = dst_;
-    dn.dst = out;
-    dn.ld_dst = LT;
-    prefill::mxfp8::run(dn, st);
-    if (staging_) {   // the buffer is free for the next layer that maps to it
-        cudaEventRecord(done_[sb], st);
-        if (l + stage_bufs_ < g.n_moe) issue(l + stage_bufs_);
-    }
+    mx::quantize_tokens(lat, rows, LT, LT, route_act_, st);
+    if (staging_) cudaStreamWaitEvent(st, copied_[l & 1], 0);
+    expert_products(g, eb_, reinterpret_cast<const unsigned long long*>(up_ptrs_ + (size_t) l * NE),
+                    reinterpret_cast<const unsigned long long*>(dn_ptrs_ + (size_t) l * NE), route_act_, rows, ids, rows,
+                    (int64_t) rows * g.n_used, out, st);
 #endif
+    if (staging_ && !hold_) {
+        cudaEventRecord(done_[l & 1], st);   // only the last chunk releases the layer's staging
+        // Let the first sort and products launch before another transfer can block their first use.
+        if (l + 1 < g.n_moe) issue(l + 1, rows);
+    }
 }
 
 }  // namespace basalt::models::mistral5

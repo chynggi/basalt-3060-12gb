@@ -92,7 +92,7 @@ public:
     model::Result encode_image(const uint8_t* data, size_t bytes, std::vector<float>& rows, int& n_rows,
                                model::ImageGrid& grid) override;
     void images_done() override;
-    model::Result prefill_embeddings(const float* rows, int n_rows, int64_t pos, model::ImageGrid grid) override;
+    model::Result prefill_embeddings(const float* rows, int n_rows, int64_t pos, model::ImageGrid grid, const model::PrefillCallbacks& cb = {}) override;
 
 private:
     /// How many tokens a window can carry in the device memory free right now: the plan's chunk for that much memory,

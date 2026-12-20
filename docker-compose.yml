@@ -21,6 +21,7 @@ services:
       - ./basalt_config.json:/data/basalt_config.json:ro
       - ./data/control-vectors:/data/control-vectors:ro
       - ${CACHE_DIR:-./cache}:/data/.cache/basalt
+      - /etc/localtime:/etc/localtime:ro
     environment:
       - NVIDIA_VISIBLE_DEVICES=all
       - NVIDIA_DRIVER_CAPABILITIES=compute,utility
@@ -33,6 +34,7 @@ services:
       - MAX_LEN=${MAX_LEN:-262144}
       - PARALLEL=${PARALLEL:-2}
       - POOL_WORKERS=${POOL_WORKERS:-}
+      - VRAM_RESERVE_MIB=${VRAM_RESERVE_MIB:-}
       - KV_RESIDENT=${KV_RESIDENT:-32768}
       - KV_CACHE=${KV_CACHE:-int8}
       - SPEC=${SPEC:-MTP}
@@ -72,6 +74,7 @@ services:
         gpu_share = env_clean("GPU_SHARE", "")
         par = int(env_clean("PARALLEL", "2") or "2")
         pool_workers = env_clean("POOL_WORKERS", "")
+        vram_reserve_mib = env_clean("VRAM_RESERVE_MIB", "")
         max_len = int(env_clean("MAX_LEN", "262144") or "262144")
         kv_res = int(env_clean("KV_RESIDENT", "0") or "0")
         kv_cache = env_clean("KV_CACHE", "int8").lower()
@@ -120,6 +123,7 @@ services:
         is_deepseek = "deepseek" in m.lower()
         is_glm = "glm" in m.lower()
         is_mistral5 = "mistral5" in m.lower() or "nemochonk" in m.lower()
+        is_muse = "muse" in m.lower() or "glimmer" in m.lower()
 
         if kv_cache and kv_cache not in ("auto", "default") and not is_glm:
             mdl["kv"] = kv_cache
@@ -161,6 +165,10 @@ services:
         if is_deepseek:
             # DeepSeek-V4.1 reserves prefill chunk + margin internally (default 0); drop 700 MiB reserve
             eng.pop("vram-reserve-mib", None)
+        if vram_reserve_mib != "":
+            eng["vram-reserve-mib"] = int(vram_reserve_mib)
+        elif is_muse:
+            eng["vram-reserve-mib"] = 300
         if is_deepseek and draft_experts != "":
             eng["draft-experts"] = int(draft_experts)
         else:

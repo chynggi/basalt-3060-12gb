@@ -17,6 +17,7 @@ model::Result Session::decode_window(const model::DecodeRequest& r) {
     if (r.n_tokens < 1) return {model::Status::Error, "mistral5: an empty window"};
     if (stale_ && r.pos > 0) return stale();
     if (r.pos + r.n_tokens > m_.context()) return {model::Status::Refused, "mistral5: the window runs past the context"};
+    if (model::Result b = ensured(r.pos + r.n_tokens); !b.ok()) return b;   // a refusal leaves the state as it was
     std::string err;
     if (!prompt_end(err)) return {model::Status::Error, "mistral5: " + err};
     stale_ = true;   // until the window is in
@@ -32,7 +33,7 @@ model::Result Session::decode_window(const model::DecodeRequest& r) {
         hist_.insert(hist_.end(), r.tokens + t0, r.tokens + t0 + n);
         head_rows_ = head;
         if (!want) continue;
-        const int32_t* p = draw(r, t0, head, err);
+        const int32_t* p = draw(r, t0, head, stream_, err);
         if (!p || core::window_sync::host_sync(stream_) != cudaSuccess) return {model::Status::Error, "mistral5: the pick failed"};
         if (r.row_tokens) std::copy(p, p + n, r.row_tokens + t0);
         if (last && r.next_token) *r.next_token = p[head - 1];
@@ -49,12 +50,6 @@ model::Result Session::decode_window(const model::DecodeRequest& r) {
 model::Result Session::set_logit_bias(const float* bias) {
     std::string e;
     if (!draws_.set_bias(bias, stream_, e)) return {model::Status::Error, "mistral5: " + e};
-    return {};
-}
-
-model::Result Session::set_hanja_bias(const float* bias) {
-    std::string e;
-    if (!draws_.set_hanja_bias(bias, stream_, e)) return {model::Status::Error, "mistral5: " + e};
     return {};
 }
 
@@ -92,9 +87,7 @@ model::Result Session::set_history(const int32_t* tokens, int64_t n) {
 
 std::string Session::info_words() const {
     core::ExpertTier* t = m_.tier();
-    return core::tier_info_words({&t, 1}, m_.kv_fmt() == KvFmt::Nvfp4 ? "kv=nvfp4"
-                                        : m_.kv_fmt() == KvFmt::Fp8   ? "kv=fp8"
-                                                                      : "kv=int8");
+    return core::tier_info_words({&t, 1}, m_.kv_fmt() == KvFmt::Fp8 ? "kv=fp8" : "kv=int8");
 }
 
 Session::ExpertCounts Session::expert_counts() const {
@@ -106,6 +99,11 @@ Session::ExpertCounts Session::expert_counts() const {
 std::vector<Session::CardExperts> Session::experts_by_card() const {
     core::ExpertTier* const t = m_.tier();
     return core::tier_cards({&t, 1});
+}
+
+bool Session::expert_map(int64_t& total, std::vector<uint8_t>& homes, std::vector<uint32_t>& routed) {
+    core::ExpertTier* const t = m_.tier();
+    return core::tier_map({&t, 1}, total, homes, routed);
 }
 
 // SLEEP: the card's expert copies go back to the driver (every expert is in RAM); WAKE takes them again, refilled with the
@@ -125,10 +123,6 @@ model::Result Session::set_low_memory(bool low, int64_t& expert_slots) {
     }
     if (!m_.experts()->prompt_begin(stream_, e) || cudaStreamSynchronize(stream_) != cudaSuccess)
         return {model::Status::Error, "mistral5: " + e};
-    graphs_.clear();
-    direct_.clear();
-    ds_.graphs.clear();
-    ds_.direct.clear();
     expert_slots = t->gpu_slots();
     return {};
 }
