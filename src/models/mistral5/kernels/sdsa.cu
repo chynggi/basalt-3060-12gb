@@ -153,13 +153,36 @@ __global__ void idx_prepare_kernel(const float* __restrict__ q, const float* __r
     idx_prepare_stage(q, kw, ld_kw, kn, kb, eps, pos, heads, head_scale, idx, cs, qf, qw);
 }
 
+__device__ __forceinline__ void e4m3x4_to_f16x2_pair_sd(unsigned w, unsigned& lo, unsigned& hi) {
+    const __half2_raw h0 = __nv_cvt_fp8x2_to_halfraw2((__nv_fp8x2_storage_t) (w & 0xFFFFu), __NV_E4M3);
+    const __half2_raw h1 = __nv_cvt_fp8x2_to_halfraw2((__nv_fp8x2_storage_t) (w >> 16), __NV_E4M3);
+    lo = (unsigned) h0.x | ((unsigned) h0.y << 16);
+    hi = (unsigned) h1.x | ((unsigned) h1.y << 16);
+}
 __device__ __forceinline__ void mma_e4m3(float (&c)[4], const uint32_t (&a)[4], uint32_t b0, uint32_t b1) {
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 1000
     constexpr unsigned short z = 0;
     asm volatile("mma.sync.aligned.kind::mxf8f6f4.block_scale.scale_vec::1X.m16n8k32.row.col.f32.e4m3.e4m3.f32.ue8m0 "
                  "{%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%0,%1,%2,%3}, {%10}, {%11,%12}, {%13}, {%14,%15};\n"
                  : "+f"(c[0]), "+f"(c[1]), "+f"(c[2]), "+f"(c[3])
                  : "r"(a[0]), "r"(a[1]), "r"(a[2]), "r"(a[3]), "r"(b0), "r"(b1), "r"(0x7Fu), "h"(z), "h"(z), "r"(0x7Fu), "h"(z),
                    "h"(z));
+#else
+    unsigned a0l, a0h, a1l, a1h, b0l, b0h;
+    e4m3x4_to_f16x2_pair_sd(a[0], a0l, a0h);
+    e4m3x4_to_f16x2_pair_sd(a[1], a1l, a1h);
+    e4m3x4_to_f16x2_pair_sd(b0, b0l, b0h);
+    asm volatile("mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%0,%1,%2,%3};\n"
+                 : "+f"(c[0]), "+f"(c[1]), "+f"(c[2]), "+f"(c[3])
+                 : "r"(a0l), "r"(a1l), "r"(a0h), "r"(a1h), "r"(b0l), "r"(b0h));
+    unsigned a2l, a2h, a3l, a3h, b1l, b1h;
+    e4m3x4_to_f16x2_pair_sd(a[2], a2l, a2h);
+    e4m3x4_to_f16x2_pair_sd(a[3], a3l, a3h);
+    e4m3x4_to_f16x2_pair_sd(b1, b1l, b1h);
+    asm volatile("mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%0,%1,%2,%3};\n"
+                 : "+f"(c[0]), "+f"(c[1]), "+f"(c[2]), "+f"(c[3])
+                 : "r"(a2l), "r"(a3l), "r"(a2h), "r"(a3h), "r"(b1l), "r"(b1h));
+#endif
 }
 
 // ---- indexer scores ---------------------------------------------------------------------------------------------------

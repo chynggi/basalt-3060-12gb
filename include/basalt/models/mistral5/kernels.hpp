@@ -305,4 +305,28 @@ void v_unfold2(const uint16_t* x, int gx, int gy, int w, uint16_t* out, void* st
 /// gelu (tanh form) of fp32 rows to BF16.
 void v_gelu_bf16(const float* x, int64_t count, uint16_t* out, void* stream);
 
+
+struct W4Bf16Args {
+    const void* const* w_ptrs = nullptr;
+    int n = 0;
+    int w_rows = 0;
+    int w_cols = 0;
+    const uint16_t* x_bf16 = nullptr;
+    const int32_t* bounds = nullptr;
+    const int32_t* blk_off = nullptr;
+    int blocks = 0;
+    const int32_t* ids = nullptr;
+    const int32_t* dst_ids = nullptr;
+    uint16_t* dst_bf16 = nullptr;
+    float* dst_f32 = nullptr;
+    int64_t ld_dst = 0;
+    float clamp = 0.0f;
+};
+int w4bf16_max_blocks(int64_t total_rows, int n);
+void w4bf16_plan_blocks(const int32_t* bounds, int n, int32_t* blk_off, void* stream);
+void w4bf16_gemm(const W4Bf16Args& a, void* stream);
+void mxfp8_to_bf16(const uint8_t* src, uint16_t* dst, int64_t rows, int64_t K, void* stream);
+void mxfp8_planes_to_bf16(const void* planes, uint16_t* dst, int64_t rows, int64_t K, void* stream);
+void relu2_to_bf16(const float* x, uint16_t* y, int64_t n, float cap, void* stream);
+
 }  // namespace basalt::models::mistral5

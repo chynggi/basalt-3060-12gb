@@ -13,7 +13,10 @@ using namespace mtp_detail;
 // bits are fused_gr_read_multi's.
 bool mtp_detail::dec_draft_hcf() {
     // the fused read is built for Flash-Next's widths
-    static const bool on = basalt::kernels::hc_fused_supported() && basalt::models::qwen4exp::shape_is_flash();
+    static const bool ada = !basalt::kernels::hc_fused_supported() && basalt::kernels::hc_fused_ada_supported() &&
+                            basalt::core::exp_flag("hc_fused_ada", 1) != 0;
+    static const bool on = basalt::models::qwen4exp::shape_is_flash() &&
+                           (basalt::kernels::hc_fused_supported() || ada);
     return on;
 }
 
@@ -28,11 +31,6 @@ constexpr bool dec_draft_par() { return true; }
 bool dec_draft_ada() {
     static const bool on = !basalt::kernels::hc_fused_supported() && basalt::kernels::hc_fused_ada_supported() &&
                            basalt::core::exp_flag("hc_fused_ada", 1) != 0;
-    return on;
-}
-bool dec_draft_hcf() {
-    static const bool on = basalt::models::qwen4exp::shape_is_flash() &&
-                           (basalt::kernels::hc_fused_supported() || dec_draft_ada());
     return on;
 }
 void draft_hc_read(const basalt::kernels::HcFusedArgs& a, void* stream) {

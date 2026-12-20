@@ -609,6 +609,38 @@ mx::Product PromptPath::one(const Mx8& m, const void* act, int rows) const {
 }
 
 void PromptPath::mx8(const Mx8& m, const float* x, int rows, float* y, cudaStream_t st) {
+#if defined(BASALT_CUDA_CC) && BASALT_CUDA_CC < 100
+    if (m.K % 128 == 0 && eb_.xq_h != nullptr) {
+        const size_t total_b = ExpertBufs::hidden_bytes(m_.geo(), rows_);
+        const size_t xb_b = (((size_t) rows * (size_t) m.K * 2) + 255) & ~(size_t) 255;
+        if (total_b > xb_b + (size_t) m.K * 2 * 16) {
+            auto* xb = static_cast<uint16_t*>(eb_.xq_h);
+            auto* wb = reinterpret_cast<uint16_t*>(static_cast<uint8_t*>(eb_.xq_h) + xb_b);
+            const int64_t wb_elems = std::min<int64_t>(8ll * 1024 * 1024, (int64_t) ((total_b - xb_b) / 2));
+            if (x) {
+                bk::f32_to_bf16_bulk(x, xb, (int64_t) rows * m.K, st);
+            } else {
+                void* planes = y == w_->upd ? out_act_ : act_;
+                mxfp8_planes_to_bf16(planes, xb, rows, m.K, st);
+            }
+            const int64_t max_r = std::max<int64_t>(1, wb_elems / m.K);
+            const size_t row_bytes = (size_t) (m.K >> 7) * 132;
+            const cublasHandle_t h = (cublasHandle_t) blas_;
+            cublasSetStream(h, st);
+            cublasSetWorkspace(h, blas_ws_, kBlasWorkspace);
+            const float one = 1.0f, zero = 0.0f;
+            for (int64_t r0 = 0; r0 < m.rows; r0 += max_r) {
+                const int64_t sr = std::min(max_r, m.rows - r0);
+                mxfp8_to_bf16(m.w + (size_t) r0 * row_bytes, wb, sr, m.K, st);
+                const cublasStatus_t e = cublasGemmEx(h, CUBLAS_OP_T, CUBLAS_OP_N, (int) sr, rows, (int) m.K, &one,
+                                                      wb, CUDA_R_16BF, (int) m.K, xb, CUDA_R_16BF, (int) m.K, &zero,
+                                                      y + r0, CUDA_R_32F, (int) m.rows, CUBLAS_COMPUTE_32F, CUBLAS_GEMM_DEFAULT);
+                if (e != CUBLAS_STATUS_SUCCESS) throw std::runtime_error("mistral5 prompt mx8 bf16: cuBLAS " + std::to_string((int) e));
+            }
+            return;
+        }
+    }
+#endif
     void* planes = y == w_->upd ? out_act_ : act_;
     if (x) mx::quantize_tokens(x, rows, m.K, m.K, planes, st);
     mx8_planes(m, planes, rows, y, st);
@@ -616,12 +648,64 @@ void PromptPath::mx8(const Mx8& m, const float* x, int rows, float* y, cudaStrea
 
 void PromptPath::gdp_input(const GdpWeights& g, const uint16_t* xa, int rows, float* proj, float* ab, int64_t ld,
                            cudaStream_t st) {
+#if defined(BASALT_CUDA_CC) && BASALT_CUDA_CC < 100
+    if (g.in.K % 128 == 0 && eb_.xq_h != nullptr) {
+        const size_t total_b = ExpertBufs::hidden_bytes(m_.geo(), rows_);
+        const int64_t wb_elems = std::min<int64_t>(8ll * 1024 * 1024, (int64_t) (total_b / 2));
+        if (wb_elems >= g.in.K) {
+            auto* wb = static_cast<uint16_t*>(eb_.xq_h);
+            const int64_t max_r = std::max<int64_t>(1, wb_elems / g.in.K);
+            const size_t row_bytes = (size_t) (g.in.K >> 7) * 132;
+            const cublasHandle_t h = (cublasHandle_t) blas_;
+            cublasSetStream(h, st);
+            cublasSetWorkspace(h, blas_ws_, kBlasWorkspace);
+            const float one = 1.0f, zero = 0.0f;
+            for (int64_t r0 = 0; r0 < g.in.rows; r0 += max_r) {
+                const int64_t sr = std::min(max_r, g.in.rows - r0);
+                mxfp8_to_bf16(g.in.w + (size_t) r0 * row_bytes, wb, sr, g.in.K, st);
+                const cublasStatus_t e = cublasGemmEx(h, CUBLAS_OP_T, CUBLAS_OP_N, (int) sr, rows, (int) g.in.K, &one,
+                                                      wb, CUDA_R_16BF, (int) g.in.K, xa, CUDA_R_16BF, (int) g.in.K, &zero,
+                                                      proj + r0, CUDA_R_32F, (int) g.in.rows, CUBLAS_COMPUTE_32F, CUBLAS_GEMM_DEFAULT);
+                if (e != CUBLAS_STATUS_SUCCESS) throw std::runtime_error("mistral5 prompt gdp_in bf16: cuBLAS " + std::to_string((int) e));
+            }
+            gemm_xb(g.ab.w, g.ab.rows, g.ab.K, xa, rows, ab, ld, false, st);
+            return;
+        }
+    }
+#endif
     // The decay records can reuse the MXFP8 planes once the input projection has read them.
     mx8_planes(g.in, xa + rows * g.in.K, rows, proj, st);
     gemm_xb(g.ab.w, g.ab.rows, g.ab.K, xa, rows, ab, ld, false, st);
 }
 
 void PromptPath::mx8_planes(const Mx8& m, const void* planes, int rows, float* y, cudaStream_t st) {
+#if defined(BASALT_CUDA_CC) && BASALT_CUDA_CC < 100
+    if (m.K % 128 == 0 && eb_.xq_h != nullptr) {
+        const size_t total_b = ExpertBufs::hidden_bytes(m_.geo(), rows_);
+        const size_t xb_b = (((size_t) rows * (size_t) m.K * 2) + 255) & ~(size_t) 255;
+        if (total_b > xb_b + (size_t) m.K * 2 * 16) {
+            auto* xb = static_cast<uint16_t*>(eb_.xq_h);
+            auto* wb = reinterpret_cast<uint16_t*>(static_cast<uint8_t*>(eb_.xq_h) + xb_b);
+            const int64_t wb_elems = std::min<int64_t>(8ll * 1024 * 1024, (int64_t) ((total_b - xb_b) / 2));
+            mxfp8_planes_to_bf16(planes, xb, rows, m.K, st);
+            const int64_t max_r = std::max<int64_t>(1, wb_elems / m.K);
+            const size_t row_bytes = (size_t) (m.K >> 7) * 132;
+            const cublasHandle_t h = (cublasHandle_t) blas_;
+            cublasSetStream(h, st);
+            cublasSetWorkspace(h, blas_ws_, kBlasWorkspace);
+            const float one = 1.0f, zero = 0.0f;
+            for (int64_t r0 = 0; r0 < m.rows; r0 += max_r) {
+                const int64_t sr = std::min(max_r, m.rows - r0);
+                mxfp8_to_bf16(m.w + (size_t) r0 * row_bytes, wb, sr, m.K, st);
+                const cublasStatus_t e = cublasGemmEx(h, CUBLAS_OP_T, CUBLAS_OP_N, (int) sr, rows, (int) m.K, &one,
+                                                      wb, CUDA_R_16BF, (int) m.K, xb, CUDA_R_16BF, (int) m.K, &zero,
+                                                      y + r0, CUDA_R_32F, (int) m.rows, CUBLAS_COMPUTE_32F, CUBLAS_GEMM_DEFAULT);
+                if (e != CUBLAS_STATUS_SUCCESS) throw std::runtime_error("mistral5 prompt mx8_planes bf16: cuBLAS " + std::to_string((int) e));
+            }
+            return;
+        }
+    }
+#endif
     plan_rows(rows, st);
     mx::Product p = one(m, planes, rows);
     p.dst = y;
@@ -630,6 +714,51 @@ void PromptPath::mx8_planes(const Mx8& m, const void* planes, int rows, float* y
 }
 
 void PromptPath::mlp(const Mx8& up, const Mx8& down, int rows, float* y, cudaStream_t st) {
+#if defined(BASALT_CUDA_CC) && BASALT_CUDA_CC < 100
+    if (up.K % 128 == 0 && down.K % 128 == 0 && eb_.xq_h != nullptr) {
+        const size_t total_b = ExpertBufs::hidden_bytes(m_.geo(), rows_);
+        const size_t xb_b = (((size_t) rows * (size_t) std::max(up.K, down.K) * 2) + 255) & ~(size_t) 255;
+        const size_t hf_b = (((size_t) rows * (size_t) up.rows * 4) + 255) & ~(size_t) 255;
+        if (total_b > xb_b + hf_b + (size_t) std::max(up.K, down.K) * 2 * 16) {
+            auto* base = static_cast<uint8_t*>(eb_.xq_h);
+            auto* xb = reinterpret_cast<uint16_t*>(base);
+            auto* hf = reinterpret_cast<float*>(base + xb_b);
+            auto* wb = reinterpret_cast<uint16_t*>(base + xb_b + hf_b);
+            const int64_t wb_elems = std::min<int64_t>(8ll * 1024 * 1024, (int64_t) ((total_b - xb_b - hf_b) / 2));
+            mxfp8_planes_to_bf16(input_planes(), xb, rows, up.K, st);
+            const cublasHandle_t h = (cublasHandle_t) blas_;
+            cublasSetStream(h, st);
+            cublasSetWorkspace(h, blas_ws_, kBlasWorkspace);
+            const float one = 1.0f, zero = 0.0f;
+            {
+                const int64_t max_r = std::max<int64_t>(1, wb_elems / up.K);
+                const size_t row_bytes = (size_t) (up.K >> 7) * 132;
+                for (int64_t r0 = 0; r0 < up.rows; r0 += max_r) {
+                    const int64_t sr = std::min(max_r, up.rows - r0);
+                    mxfp8_to_bf16(up.w + (size_t) r0 * row_bytes, wb, sr, up.K, st);
+                    const cublasStatus_t e = cublasGemmEx(h, CUBLAS_OP_T, CUBLAS_OP_N, (int) sr, rows, (int) up.K, &one,
+                                                          wb, CUDA_R_16BF, (int) up.K, xb, CUDA_R_16BF, (int) up.K, &zero,
+                                                          hf + r0, CUDA_R_32F, (int) up.rows, CUBLAS_COMPUTE_32F, CUBLAS_GEMM_DEFAULT);
+                    if (e != CUBLAS_STATUS_SUCCESS) throw std::runtime_error("mistral5 prompt mlp up bf16: cuBLAS " + std::to_string((int) e));
+                }
+            }
+            relu2_to_bf16(hf, xb, (int64_t) rows * up.rows, m_.geo().clamp, st);
+            {
+                const int64_t max_r = std::max<int64_t>(1, wb_elems / down.K);
+                const size_t row_bytes = (size_t) (down.K >> 7) * 132;
+                for (int64_t r0 = 0; r0 < down.rows; r0 += max_r) {
+                    const int64_t sr = std::min(max_r, down.rows - r0);
+                    mxfp8_to_bf16(down.w + (size_t) r0 * row_bytes, wb, sr, down.K, st);
+                    const cublasStatus_t e = cublasGemmEx(h, CUBLAS_OP_T, CUBLAS_OP_N, (int) sr, rows, (int) down.K, &one,
+                                                          wb, CUDA_R_16BF, (int) down.K, xb, CUDA_R_16BF, (int) down.K, &zero,
+                                                          y + r0, CUDA_R_32F, (int) down.rows, CUBLAS_COMPUTE_32F, CUBLAS_GEMM_DEFAULT);
+                    if (e != CUBLAS_STATUS_SUCCESS) throw std::runtime_error("mistral5 prompt mlp down bf16: cuBLAS " + std::to_string((int) e));
+                }
+            }
+            return;
+        }
+    }
+#endif
     plan_rows(rows, st);
     mx::Product u = one(up, input_planes(), rows);
     u.relu2_act = eb_.xq_h;   // H [rows][up.rows] in MXFP8 planes straight from the product
@@ -681,7 +810,12 @@ void PromptPath::route(const float* x, int rows, const uint16_t* router, const f
 }
 
 size_t ExpertBufs::hidden_bytes(const Geometry& g, int rows) {
+#if defined(BASALT_CUDA_CC) && BASALT_CUDA_CC < 100
+    return std::max((size_t) rows * (size_t) g.n_used * (size_t) g.n_ff_exp * sizeof(uint16_t),
+                    mx::act_bytes(rows, g.n_ff));
+#else
     return std::max(mx::act_bytes((int64_t) rows * g.n_used, g.n_ff_exp), mx::act_bytes(rows, g.n_ff));
+#endif
 }
 
 void expert_products(const Geometry& g, const ExpertBufs& b, const unsigned long long* up_blobs,
@@ -723,11 +857,50 @@ void expert_products(const Geometry& g, const ExpertBufs& b, const unsigned long
 void PromptPath::experts(int l, const float* lat, const int32_t* ids, int rows, float* out, cudaStream_t st) {
     const Geometry& g = m_.geo();
     const int NE = g.n_expert, LT = g.n_latent;
+#if defined(BASALT_CUDA_CC) && BASALT_CUDA_CC < 100
+    const int F = g.n_ff_exp;
+    const int64_t P = (int64_t) rows * g.n_used;
+    bk::f32_to_bf16_bulk(lat, route_act_, (int64_t) rows * LT, st);
+    bk::moe_sort(ids, rows, g.n_used, NE, eb_.sort_scr, eb_.bounds, eb_.tok, eb_.dst, eb_.exp, st);
+    w4bf16_plan_blocks(eb_.bounds, NE, eb_.blk, st);
+    if (staging_) cudaStreamWaitEvent(st, copied_[l & 1], 0);
+    {
+        W4Bf16Args up;
+        up.w_ptrs = up_ptrs_ + (size_t) l * NE;
+        up.n = NE;
+        up.w_rows = F;
+        up.w_cols = LT;
+        up.x_bf16 = route_act_;
+        up.bounds = eb_.bounds;
+        up.blk_off = eb_.blk;
+        up.blocks = w4bf16_max_blocks(P, NE);
+        up.ids = eb_.tok;
+        up.dst_bf16 = static_cast<uint16_t*>(eb_.xq_h);
+        up.ld_dst = F;
+        up.clamp = g.clamp;
+        w4bf16_gemm(up, st);
+
+        W4Bf16Args dn;
+        dn.w_ptrs = dn_ptrs_ + (size_t) l * NE;
+        dn.n = NE;
+        dn.w_rows = LT;
+        dn.w_cols = F;
+        dn.x_bf16 = static_cast<uint16_t*>(eb_.xq_h);
+        dn.bounds = eb_.bounds;
+        dn.blk_off = eb_.blk;
+        dn.blocks = up.blocks;
+        dn.dst_ids = eb_.dst;
+        dn.dst_f32 = out;
+        dn.ld_dst = LT;
+        w4bf16_gemm(dn, st);
+    }
+#else
     mx::quantize_tokens(lat, rows, LT, LT, route_act_, st);
     if (staging_) cudaStreamWaitEvent(st, copied_[l & 1], 0);
     expert_products(g, eb_, reinterpret_cast<const unsigned long long*>(up_ptrs_ + (size_t) l * NE),
                     reinterpret_cast<const unsigned long long*>(dn_ptrs_ + (size_t) l * NE), route_act_, rows, ids, rows,
                     (int64_t) rows * g.n_used, out, st);
+#endif
     if (staging_ && !hold_) {
         cudaEventRecord(done_[l & 1], st);   // only the last chunk releases the layer's staging
         // Let the first sort and products launch before another transfer can block their first use.
