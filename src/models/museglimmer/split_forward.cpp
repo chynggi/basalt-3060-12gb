@@ -13,6 +13,18 @@ namespace basalt::models::museglimmer {
 SplitShared::~SplitShared() {
     sync();
     batch.clear();
+    if (hand_copied && cards.size() > 1) {
+        const core::OnDevice on(cards[1].dev);
+        cudaEventDestroy(hand_copied);
+    }
+    if (taps_read && !cards.empty()) {
+        const core::OnDevice on(cards[0].dev);
+        cudaEventDestroy(taps_read);
+    }
+    if (dacc_alt && !cards.empty()) {
+        const core::OnDevice on(cards[0].dev);
+        cudaFree(dacc_alt);
+    }
     for (Card& c : cards) {
         const core::OnDevice on(c.dev);
         c.sh.reset();
@@ -96,6 +108,39 @@ bool SplitShared::init(const MuseGlimmerModel& m, int rows, std::string& err) {
             tap[(size_t) j] = reinterpret_cast<float*>(at);
             at += x;
         }
+    // 2-card chunk pipeline setup (best-effort; falls back cleanly to serial split_prompt if unavailable)
+    can_pipe_prompt = false;
+    if (n == 2) {
+        bool ok_ev = false;
+        {
+            const core::OnDevice on(cards[0].dev);
+            ok_ev = cudaEventCreateWithFlags(&taps_read, cudaEventDisableTiming) == cudaSuccess;
+        }
+        if (ok_ev) {
+            const core::OnDevice on(cards[1].dev);
+            ok_ev = cudaEventCreateWithFlags(&hand_copied, cudaEventDisableTiming) == cudaSuccess;
+        }
+        if (!ok_ev) {
+            cudaGetLastError();
+        } else if (!m.has_drafter()) {
+            can_pipe_prompt = true;
+        } else {
+            int n_c1_taps = 0;
+            for (int j = 0; j < kTaps; ++j)
+                if (m.card_of(kTapLayers[j]) == 1) ++n_c1_taps;
+            const size_t tap_bytes = (size_t) kChunk * E * sizeof(float);
+            const size_t need_pool = (size_t) n_c1_taps * ((tap_bytes + 255) & ~(size_t) 255);
+            if (cards[1].sh->prompt.draft_pool_bytes() >= need_pool) {
+                const core::OnDevice on(cards[0].dev);
+                if (cudaMalloc(&dacc_alt, tap_bytes) == cudaSuccess) {
+                    can_pipe_prompt = true;
+                } else {
+                    cudaGetLastError();
+                    dacc_alt = nullptr;
+                }
+            }
+        }
+    }
     return true;
 }
 
@@ -258,6 +303,79 @@ void Session::split_prompt(const int32_t* tokens, const float* pic, int n, int64
         cudaEventRecord(last.done, prev_st);
     }
     cudaStreamWaitEvent(stream_, last.done, 0);
+}
+
+bool Session::split_can_pipe_prompt() const {
+    return sh_ && sh_->split && sh_->split->can_pipe_prompt && m_.cut().cards() == 2;
+}
+
+void Session::split_prompt_stage0(const int32_t* tokens, int n, int64_t pos0, bool wait_hand, int dacc_slot) {
+    SplitShared& sp = *sh_->split;
+    if (wait_hand) cudaStreamWaitEvent(stream_, sp.hand_copied, 0);
+    if (m_.has_drafter()) sh_->prompt.set_dacc(dacc_slot == 0 ? sh_->prompt.dacc_base() : sp.dacc_alt);
+    sh_->prompt.chunk(tokens, n, pos0, caches_, stream_, false, m_.cut().end(0));
+    cudaEventRecord(sp.cards[0].done, stream_);
+}
+
+void Session::split_prompt_drain1(int n, int64_t pos0, int dacc_slot) {
+    SplitShared& sp = *sh_->split;
+    const SplitShared::Card& cd = sp.cards[1];
+    const int E = g_.n_embd;
+    cudaStreamWaitEvent(stream_, cd.done, 0);
+    if (m_.has_drafter()) {
+        sh_->prompt.set_dacc(dacc_slot == 0 ? sh_->prompt.dacc_base() : sp.dacc_alt);
+        uint8_t* pool = cd.sh->prompt.draft_pool_base();
+        const size_t stride = ((size_t) kChunk * E * sizeof(float) + 255) & ~(size_t) 255;
+        size_t off = 0;
+        for (int j = 0; j < kTaps; ++j) {
+            if (m_.card_of(kTapLayers[j]) == 1) {
+                const float* src = reinterpret_cast<const float*>(pool + off);
+                off += stride;
+                cudaMemcpyPeerAsync(sh_->prompt.qg_rows(), m_.device(), src, cd.dev, (size_t) n * E * 4, stream_);
+                sh_->prompt.drafter_tap(j, sh_->prompt.qg_rows(), n, stream_);
+            }
+        }
+        if (ds_) sh_->prompt.draft_commit(*ds_, n, pos0, stream_);
+        cudaEventRecord(sp.taps_read, stream_);
+    }
+}
+
+void Session::split_prompt_launch1(int n, int64_t pos0, bool wait_taps) {
+    SplitShared& sp = *sh_->split;
+    const SplitShared::Card& before = sp.cards[0];
+    SplitShared::Card& cd = sp.cards[1];
+    const int E = g_.n_embd;
+    const core::OnDevice on(cd.dev);
+    PromptPath& p = cd.sh->prompt;
+    if (m_.has_drafter()) {
+        uint8_t* pool = p.draft_pool_base();
+        const size_t stride = ((size_t) kChunk * E * sizeof(float) + 255) & ~(size_t) 255;
+        size_t off = 0;
+        for (int j = 0; j < kTaps; ++j) {
+            if (m_.card_of(kTapLayers[j]) == 1) {
+                sp.card1_taps[j] = reinterpret_cast<float*>(pool + off);
+                off += stride;
+            } else {
+                sp.card1_taps[j] = nullptr;
+            }
+        }
+        p.save_taps_to(sp.card1_taps);
+    } else {
+        p.save_taps_to(nullptr);
+    }
+    cudaStreamWaitEvent(cd.stream, before.done, 0);
+    if (wait_taps && m_.has_drafter()) cudaStreamWaitEvent(cd.stream, sp.taps_read, 0);
+    const int32_t* pos = p.positions(n, pos0, cd.stream);
+    cudaMemcpyPeerAsync(p.x_rows(), cd.dev, sh_->prompt.x_rows(), before.dev, (size_t) n * E * 4, cd.stream);
+    if (m_.layer(m_.cut().begin(1)).stq_qgkv.blob) {
+        cudaMemcpyPeerAsync(p.xn_rows(), cd.dev, sh_->prompt.xn_rows(), before.dev, (size_t) n * E * 4, cd.stream);
+    } else {
+        cudaMemcpyPeerAsync(p.a4_rows(), cd.dev, sh_->prompt.a4_rows(), before.dev, basalt::prefill::fp4_dense::act_bytes(n, E), cd.stream);
+        cudaMemcpyPeerAsync(p.gs_rows(), cd.dev, sh_->prompt.gs_rows(), before.dev, (size_t) n * 4, cd.stream);
+    }
+    cudaEventRecord(sp.hand_copied, cd.stream);
+    p.forward(m_.cut().begin(1), m_.cut().end(1), n, pos0, pos, caches_, cd.stream, false);
+    cudaEventRecord(cd.done, cd.stream);
 }
 
 }  // namespace basalt::models::museglimmer

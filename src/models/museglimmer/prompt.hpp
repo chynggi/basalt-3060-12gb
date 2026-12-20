@@ -55,7 +55,10 @@ public:
     /// On a split's later card the tap's rows go to the main card's path (taps_to) and its block runs there, in j order.
     void drafter_tap(int j, const float* x, int rows, cudaStream_t st);
     /// [split] A later card's taps: into the main card's path `main` (its x_rows() as their staging) on `main_st`.
-    void taps_to(PromptPath* main, cudaStream_t main_st) { main_ = main, main_st_ = main_st; }
+    void taps_to(PromptPath* main, cudaStream_t main_st) { main_ = main, main_st_ = main_st, save_taps_ = nullptr; }
+    /// [split pipelined] A later card's taps: save each tap's rows locally into `bufs[j]` (device memory on this card)
+    /// so the main card can project them later without stalling this card's forward.
+    void save_taps_to(float* const* bufs) { main_ = nullptr, main_st_ = nullptr, save_taps_ = bufs; }
     /// The last chunk's rows (its tap sum) into a session's drafter rings at pos0 .. (drafter.cpp).
     void draft_commit(DraftState& ds, int rows, int64_t pos0, cudaStream_t st);
     /// Layers l0 .. l1 - 1 of a chunk of `rows` rows at positions `pos` (device, pos0..). l0 == 0: from the embedded rows
@@ -67,6 +70,11 @@ public:
     float* xn_rows() const { return tmp_; }    ///< the next STQ layer's normed input rows [kChunk][E] (fp32)
     void* a4_rows() const { return a4_; }      ///< a product's input rows as NVFP4 (fp4_dense::act_bytes(rows, cols))
     float* gs_rows() const { return gs_; }     ///< and their token scales [kChunk]
+    float* qg_rows() const { return qg_; }     ///< dead scratch outside forward(), >= [kChunk][E] fp32
+    float* dacc_base() const { return dacc_base_; }
+    void set_dacc(float* p) { dacc_ = p; }
+    uint8_t* draft_pool_base() const { return reinterpret_cast<uint8_t*>(wb_); }
+    size_t draft_pool_bytes() const { return draft_pool_bytes_; }
 
 private:
     struct Carve;
@@ -93,10 +101,14 @@ private:
     std::unique_ptr<MainCardBlas> main_bits_;                   // [split] on a later card: the main card's algorithms
     PromptPath* main_ = nullptr;                                // [split] on a later card: the main card's path, its taps' home
     cudaStream_t main_st_ = nullptr;
+    float* const* save_taps_ = nullptr;                         // [split pipelined] later card's local tap save slots [kTaps]
     cudaEvent_t tap_sent_ = nullptr, tap_used_ = nullptr;       // a tap's rows on the main card, and taken there
+    cudaEvent_t cpos_staged_ = nullptr;                         // draft_commit's cpos_h_ copy done
     void* blas_ws_ = nullptr;
+    size_t draft_pool_bytes_ = 0;                               // bytes carved for draft buffers [wb_ .. end]
     float* zero_ = nullptr;                                     // the products' beta
     float* dacc_ = nullptr;                                     // with a drafter: the chunk's tap sum [C][E]
+    float* dacc_base_ = nullptr;                                // default dacc_ carved from base_
     void* dact_ = nullptr;                                      // and its bf16 rows [C][E] (a tap's, then the context's)
     int32_t* cpos_ = nullptr;                                   // and the rows' positions [C][3]
     int32_t* cpos_h_ = nullptr;                                 // (pinned staging)

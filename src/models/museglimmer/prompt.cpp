@@ -76,12 +76,15 @@ void PromptPath::layout(Carve& c, const Geometry& g, bool drafter, bool has_stq)
     } else {
         stq_ = StqPromptScratch{};
     }
-    wb_ = nullptr, blas_ws_ = nullptr, zero_ = nullptr, dacc_ = nullptr, dact_ = nullptr, cpos_ = nullptr;
+    wb_ = nullptr, blas_ws_ = nullptr, zero_ = nullptr, dacc_ = nullptr, dacc_base_ = nullptr, dact_ = nullptr, cpos_ = nullptr;
+    draft_pool_bytes_ = 0;
     if (use_draft) {
+        const size_t draft_at = (c.at + 255) & ~(size_t) 255;
         wb_ = c.take<uint16_t>(E * E);   // the drafter's matrices (its fc blocks [E][E] the largest)
         blas_ws_ = c.take<uint8_t>(kBlasWorkspace);
         zero_ = c.take<float>(1);
-        dacc_ = c.take<float>(C * E), dact_ = c.take<uint16_t>(C * E), cpos_ = c.take<int32_t>(C * 3);
+        dacc_ = c.take<float>(C * E), dacc_base_ = dacc_, dact_ = c.take<uint16_t>(C * E), cpos_ = c.take<int32_t>(C * 3);
+        draft_pool_bytes_ = c.at - draft_at;
     }
 }
 
@@ -97,6 +100,7 @@ PromptPath::~PromptPath() {
         if (e) cudaEventDestroy(e);
     if (beside_) cudaStreamDestroy(beside_);
     if (staged_) cudaEventDestroy(staged_);
+    if (cpos_staged_) cudaEventDestroy(cpos_staged_);
     for (cudaEvent_t e : {tap_sent_, tap_used_})
         if (e) cudaEventDestroy(e);
     if (io_h_) cudaFreeHost(io_h_);
@@ -111,6 +115,7 @@ bool PromptPath::init(const MuseGlimmerModel& m, std::string& err) {
     if (cudaMallocHost((void**) &io_h_, 2 * (size_t) kChunk * 4) != cudaSuccess ||
         (use_draft && cudaMallocHost((void**) &cpos_h_, 3 * (size_t) kChunk * 4) != cudaSuccess) ||
         cudaEventCreateWithFlags(&staged_, cudaEventDisableTiming) != cudaSuccess ||
+        cudaEventCreateWithFlags(&cpos_staged_, cudaEventDisableTiming) != cudaSuccess ||
         cudaEventCreateWithFlags(&pace_[0], cudaEventDisableTiming) != cudaSuccess ||
         cudaEventCreateWithFlags(&pace_[1], cudaEventDisableTiming) != cudaSuccess) {
         cudaGetLastError();

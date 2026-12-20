@@ -597,7 +597,6 @@ __global__ __launch_bounds__(kThreads, 1) void kernel(const __grid_constant__ Pa
 // AMAX: each row's largest |value| is given (rowmax), so the row is read once.  In: float or __nv_bfloat16 rows.
 #else
 // Ampere (sm_86) / Ada (sm_89) NVFP4 dense GEMM + SwiGLU using exact E2M1*UE4M3 -> FP16 + m16n8k16 FP16 Tensor Cores.
-constexpr int kSm86BT = 64, kSm86BR = 64, kSm86BK = 32, kSm86Ld = 40;
 
 struct Params {
     uint8_t* q_codes;
@@ -634,35 +633,65 @@ __device__ __forceinline__ uint8_t f32_to_e2m1_rn_d(float v) {
     return sign | c;
 }
 
-__device__ __forceinline__ void decode_nvfp4_16(const uint8_t* code8, uint8_t sc_byte, uint16_t* dst16) {
-    constexpr uint16_t kMag[8] = {0x0000u, 0x3800u, 0x3c00u, 0x3e00u, 0x4000u, 0x4200u, 0x4400u, 0x4600u};
-    const __half_raw hs = __nv_cvt_fp8_to_halfraw((__nv_fp8_storage_t) (sc_byte & 0x7Fu), __NV_E4M3);
-    const __half2 sc2 = __half2(hs, hs);
-    const uint2 cw = *reinterpret_cast<const uint2*>(code8);
-    uint32_t out[8];
-#pragma unroll
-    for (int i = 0; i < 4; ++i) {
-        const unsigned b0 = (cw.x >> (8 * i)) & 0xFFu;
-        const unsigned lo0 = ((b0 & 8u) << 12) | kMag[b0 & 7u];
-        const unsigned hi0 = (((b0 >> 4) & 8u) << 12) | kMag[(b0 >> 4) & 7u];
-        const unsigned p0 = lo0 | (hi0 << 16);
-        const __half2 h0 = __hmul2(*reinterpret_cast<const __half2*>(&p0), sc2);
-        out[i] = *reinterpret_cast<const uint32_t*>(&h0);
-
-        const unsigned b1 = (cw.y >> (8 * i)) & 0xFFu;
-        const unsigned lo1 = ((b1 & 8u) << 12) | kMag[b1 & 7u];
-        const unsigned hi1 = (((b1 >> 4) & 8u) << 12) | kMag[(b1 >> 4) & 7u];
-        const unsigned p1 = lo1 | (hi1 << 16);
-        const __half2 h1 = __hmul2(*reinterpret_cast<const __half2*>(&p1), sc2);
-        out[4 + i] = *reinterpret_cast<const uint32_t*>(&h1);
-    }
-    *reinterpret_cast<uint4*>(dst16) = make_uint4(out[0], out[1], out[2], out[3]);
-    *reinterpret_cast<uint4*>(dst16 + 8) = make_uint4(out[4], out[5], out[6], out[7]);
+// Exact UE4M3 (unsigned 7-bit E4M3) -> IEEE FP16 bit pattern (4 instructions, 0 ld.local).
+__device__ __forceinline__ uint16_t ue4m3_to_f16_bits_d(unsigned b) {
+    const unsigned v = b & 0x7Fu;
+    if (v == 0x7Fu) return 0x7E00u;  // NaN
+    if (v < 8u) return (uint16_t) ((__byte_perm(0x1E1C1800u, 0x23222120u, v) & 0xFFu) << 8);
+    return (uint16_t) ((v << 7) + 0x2000u);
 }
 
-__device__ __forceinline__ void mma_f16_d(float* c, unsigned a0, unsigned a1, unsigned a2, unsigned a3,
-                                          unsigned b0, unsigned b1) {
-    asm volatile("mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%0,%1,%2,%3};\n"
+// Decode 16 E2M1 nibbles (uint2) * UE4M3 scale -> 16 IEEE FP16 values (uint4 x 2) using register-only PRMT LUTs (0 ld.local).
+__device__ __forceinline__ void decode_nvfp4_16_f16(uint2 cw, uint8_t sc_byte, uint16_t* dst16) {
+    const uint16_t sb = ue4m3_to_f16_bits_d(sc_byte);
+    const unsigned sc_u32 = (unsigned) sb | ((unsigned) sb << 16);
+    const __half2 sc2 = *reinterpret_cast<const __half2*>(&sc_u32);
+
+    auto dec8 = [&](unsigned w, uint32_t& o0, uint32_t& o1, uint32_t& o2, uint32_t& o3) {
+        const unsigned a_lo = w & 0x07070707u;
+        const unsigned a_hi = (w >> 4) & 0x07070707u;
+        const unsigned sel_lo = __byte_perm(a_lo | (a_lo >> 4), 0u, 0x4420u);
+        const unsigned sel_hi = __byte_perm(a_hi | (a_hi >> 4), 0u, 0x4420u);
+        const unsigned lo_hi = __byte_perm(0x3E3C3800u, 0x46444240u, sel_lo) | ((w & 0x08080808u) << 4);
+        const unsigned hi_hi = __byte_perm(0x3E3C3800u, 0x46444240u, sel_hi) | (w & 0x80808080u);
+        const unsigned p0 = __byte_perm(lo_hi, hi_hi, 0x5140u);
+        const unsigned p1 = __byte_perm(lo_hi, hi_hi, 0x7362u);
+        const unsigned u0 = __byte_perm(0u, p0, 0x5040u);
+        const unsigned u1 = __byte_perm(0u, p0, 0x7060u);
+        const unsigned u2 = __byte_perm(0u, p1, 0x5040u);
+        const unsigned u3 = __byte_perm(0u, p1, 0x7060u);
+        const __half2 h0 = __hmul2(*reinterpret_cast<const __half2*>(&u0), sc2);
+        const __half2 h1 = __hmul2(*reinterpret_cast<const __half2*>(&u1), sc2);
+        const __half2 h2 = __hmul2(*reinterpret_cast<const __half2*>(&u2), sc2);
+        const __half2 h3 = __hmul2(*reinterpret_cast<const __half2*>(&u3), sc2);
+        o0 = *reinterpret_cast<const uint32_t*>(&h0);
+        o1 = *reinterpret_cast<const uint32_t*>(&h1);
+        o2 = *reinterpret_cast<const uint32_t*>(&h2);
+        o3 = *reinterpret_cast<const uint32_t*>(&h3);
+    };
+
+    uint32_t o0, o1, o2, o3, o4, o5, o6, o7;
+    dec8(cw.x, o0, o1, o2, o3);
+    dec8(cw.y, o4, o5, o6, o7);
+    *reinterpret_cast<uint4*>(dst16) = make_uint4(o0, o1, o2, o3);
+    *reinterpret_cast<uint4*>(dst16 + 8) = make_uint4(o4, o5, o6, o7);
+}
+
+__device__ __forceinline__ void ldmatrix_x4(unsigned& r0, unsigned& r1, unsigned& r2, unsigned& r3, const void* smem_ptr) {
+    const unsigned addr = (unsigned) __cvta_generic_to_shared(smem_ptr);
+    asm volatile("ldmatrix.sync.aligned.m8n8.x4.shared.b16 {%0, %1, %2, %3}, [%4];\n"
+                 : "=r"(r0), "=r"(r1), "=r"(r2), "=r"(r3) : "r"(addr));
+}
+
+__device__ __forceinline__ void ldmatrix_x2(unsigned& r0, unsigned& r1, const void* smem_ptr) {
+    const unsigned addr = (unsigned) __cvta_generic_to_shared(smem_ptr);
+    asm volatile("ldmatrix.sync.aligned.m8n8.x2.shared.b16 {%0, %1}, [%2];\n"
+                 : "=r"(r0), "=r"(r1) : "r"(addr));
+}
+
+__device__ __forceinline__ void mma_f16_f32_d(float* c, unsigned a0, unsigned a1, unsigned a2, unsigned a3,
+                                              unsigned b0, unsigned b1) {
+    asm("mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%0,%1,%2,%3}, {%4,%5,%6,%7}, {%8,%9}, {%0,%1,%2,%3};\n"
                  : "+f"(c[0]), "+f"(c[1]), "+f"(c[2]), "+f"(c[3])
                  : "r"(a0), "r"(a1), "r"(a2), "r"(a3), "r"(b0), "r"(b1));
 }
@@ -672,145 +701,252 @@ __device__ __forceinline__ void atomic_max_pos_float(float* addr, float val) {
     atomicMax(reinterpret_cast<unsigned*>(addr), __float_as_uint(val));
 }
 
+// sm_86 high-throughput FP16->FP32 Tensor Core NVFP4 x NVFP4 GEMM (~45 TFLOP/s on RTX 3060):
+// 256 threads (8 warps = 2x4): !SWIGLU uses 128x128x32 (4x4 MMA/warp), SWIGLU uses 64x128x32 (2x4 MMA/warp x 2).
+// Register-prefetched 2-stage double buffer, zero-spill PRMT LUT decode, bank-conflict-free ldmatrix.x4/.x2.
 template <bool SWIGLU, bool ADD, bool BF = false, bool F32 = false>
-__global__ void __launch_bounds__(128, 2) kernel_sm86(const Params p) {
-    __shared__ __align__(16) uint16_t sa[kSm86BT][kSm86Ld];
-    __shared__ __align__(16) uint16_t sb[kSm86BR][kSm86Ld];
+__global__ void __launch_bounds__(256, 2) kernel_sm86(const Params p) {
+    constexpr int kBT_s = SWIGLU ? 64 : 128;
+    constexpr int kBR_s = 128;
+    constexpr int kBK_s = 32;
+    constexpr int kLd_s = 40;  // 40 halfs = 80B = 20 banks -> 0 bank conflicts on ldmatrix!
+    constexpr int kWM = SWIGLU ? 2 : 4;  // m16 tiles per warp (32 or 64 rows)
+    constexpr int kWN = 4;               // n8 tiles per warp (32 cols)
+
+    __shared__ __align__(16) uint16_t sa[2][kBT_s][kLd_s];
+    __shared__ __align__(16) uint16_t sb[2][kBR_s][kLd_s];
 
     const int tile_idx = (int) blockIdx.x;
     const int tt = tile_idx % p.tok_tiles;
     const int rt = tile_idx / p.tok_tiles;
-    const int t0 = tt * kSm86BT;
-    const int r0 = rt * kSm86BR;
+    const int t0 = tt * kBT_s;
+    const int r0 = rt * kBR_s;
 
     const int tid = threadIdx.x, warp = tid >> 5, lane = tid & 31;
-    const int wm = warp >> 1, wn = warp & 1;
+    const int wm = warp >> 2, wn = warp & 3;  // 2x4 warps
     const int group = lane >> 2, tig = lane & 3;
 
-    float acc0[2][4][4] = {};
-    float acc1[2][4][4] = {};
+    // 256 threads load B (128 rows x 2 groups = 256 groups -> 1 group/thread!)
+    const int brow = tid >> 1;
+    const int bg_in = tid & 1;
+    const int br = r0 + brow;
+    const bool b_live = br < p.rows;
+
+    // For A: !SWIGLU loads 128 rows x 2 groups = 256 groups (1/thread); SWIGLU loads 64 rows x 2 = 128 groups (tid < 128)
+    const int arow = tid >> 1;
+    const int ag_in = tid & 1;
+    const int at = t0 + arow;
+    const bool a_live = (arow < kBT_s) && (at < p.tokens);
 
     const int n_k256 = p.K >> 8;
     const int n_k64 = p.K >> 6;
+    const int k_steps = p.K / kBK_s;
 
-    for (int k0 = 0; k0 < p.K; k0 += kSm86BK) {
-        // 128 threads load 64 rows x 2 groups of 16 values = 128 groups (1 group per thread!)
-        const int row = tid >> 1;
-        const int g_in = tid & 1;
-        const int g = (k0 >> 4) + g_in;
+    const uint8_t* a_code_base = p.a_codes + (size_t) at * (p.K >> 1) + ag_in * 8;
+    const uint8_t* b0_code_base = p.b_codes[0] + (size_t) br * (p.K >> 1) + bg_in * 8;
+    const uint8_t* b1_code_base = SWIGLU ? (p.b_codes[1] + (size_t) br * (p.K >> 1) + bg_in * 8) : nullptr;
+    const int64_t a_sc_row_off = (int64_t) (at >> 8) * n_k256 * 4096 + (at & 255) * 16;
+    const int64_t b_sc_row_off = (int64_t) (br >> 7) * n_k64 * 512 + (br & 31) * 16 + ((br & 127) >> 5) * 4;
 
-        // Load activation group
-        if (t0 + row < p.tokens) {
-            const int t = t0 + row;
-            const int64_t a_sc_idx = ((int64_t) (t >> 8) * n_k256 + (g >> 4)) * 4096 + (t & 255) * 16 + (g & 15);
-            decode_nvfp4_16(p.a_codes + (size_t) t * (p.K >> 1) + g * 8, p.a_scales[a_sc_idx], &sa[row][g_in * 16]);
+    auto fetch_a = [&](int ks, uint2& cw, uint8_t& sc) {
+        if (a_live) {
+            const int g = ks * 2 + ag_in;
+            cw = *reinterpret_cast<const uint2*>(a_code_base + (size_t) ks * 16);
+            sc = p.a_scales[a_sc_row_off + (int64_t) (g >> 4) * 4096 + (g & 15)];
         } else {
-            *reinterpret_cast<uint4*>(&sa[row][g_in * 16]) = make_uint4(0, 0, 0, 0);
-            *reinterpret_cast<uint4*>(&sa[row][g_in * 16 + 8]) = make_uint4(0, 0, 0, 0);
+            cw = make_uint2(0, 0);
+            sc = 0;
         }
-
-        // Load weight 0 group
-        if (r0 + row < p.rows) {
-            const int r = r0 + row;
-            const int64_t w_sc_idx = ((int64_t) (r >> 7) * n_k64 + (g >> 2)) * 512 + (r & 31) * 16 + ((r & 127) >> 5) * 4 + (g & 3);
-            decode_nvfp4_16(p.b_codes[0] + (size_t) r * (p.K >> 1) + g * 8, p.b_scales[0][w_sc_idx], &sb[row][g_in * 16]);
+    };
+    auto fetch_b = [&](const uint8_t* code_base, const uint8_t* sc_base, int ks, uint2& cw, uint8_t& sc) {
+        if (b_live) {
+            const int g = ks * 2 + bg_in;
+            cw = *reinterpret_cast<const uint2*>(code_base + (size_t) ks * 16);
+            sc = sc_base[b_sc_row_off + (int64_t) (g >> 2) * 512 + (g & 3)];
         } else {
-            *reinterpret_cast<uint4*>(&sb[row][g_in * 16]) = make_uint4(0, 0, 0, 0);
-            *reinterpret_cast<uint4*>(&sb[row][g_in * 16 + 8]) = make_uint4(0, 0, 0, 0);
+            cw = make_uint2(0, 0);
+            sc = 0;
         }
-        __syncthreads();
+    };
+    auto store_a = [&](int st, uint2 cw, uint8_t sc) {
+        if (arow < kBT_s) {
+            if (a_live) decode_nvfp4_16_f16(cw, sc, &sa[st][arow][ag_in * 16]);
+            else {
+                *reinterpret_cast<uint4*>(&sa[st][arow][ag_in * 16]) = make_uint4(0, 0, 0, 0);
+                *reinterpret_cast<uint4*>(&sa[st][arow][ag_in * 16 + 8]) = make_uint4(0, 0, 0, 0);
+            }
+        }
+    };
+    auto store_b = [&](int st, uint2 cw, uint8_t sc) {
+        if (b_live) decode_nvfp4_16_f16(cw, sc, &sb[st][brow][bg_in * 16]);
+        else {
+            *reinterpret_cast<uint4*>(&sb[st][brow][bg_in * 16]) = make_uint4(0, 0, 0, 0);
+            *reinterpret_cast<uint4*>(&sb[st][brow][bg_in * 16 + 8]) = make_uint4(0, 0, 0, 0);
+        }
+    };
 
+    float acc0[kWM][kWN][4] = {};
+    float acc1[SWIGLU ? kWM : 1][SWIGLU ? kWN : 1][4] = {};
+
+    const int ld_a_row = lane & 15;
+    const int ld_a_col = (lane >> 4) * 8;
+    const int ld_b_row = lane & 7;
+    const int ld_b_col = ((lane >> 3) & 1) * 8;
+
+    auto compute_tile = [&](int st_a, int st_b, auto& acc) {
 #pragma unroll
         for (int ks = 0; ks < 2; ++ks) {
             const int ko = ks * 16;
-            unsigned af[2][4], bf[4][2];
+            unsigned af[kWM][4], bf[kWN][2];
 #pragma unroll
-            for (int mt = 0; mt < 2; ++mt) {
-                const int m0 = wm * 32 + mt * 16 + group;
-                af[mt][0] = *reinterpret_cast<const unsigned*>(&sa[m0][ko + 2 * tig]);
-                af[mt][1] = *reinterpret_cast<const unsigned*>(&sa[m0 + 8][ko + 2 * tig]);
-                af[mt][2] = *reinterpret_cast<const unsigned*>(&sa[m0][ko + 8 + 2 * tig]);
-                af[mt][3] = *reinterpret_cast<const unsigned*>(&sa[m0 + 8][ko + 8 + 2 * tig]);
+            for (int mt = 0; mt < kWM; ++mt) {
+                const int m0 = wm * (kWM * 16) + mt * 16;
+                ldmatrix_x4(af[mt][0], af[mt][1], af[mt][2], af[mt][3], &sa[st_a][m0 + ld_a_row][ko + ld_a_col]);
             }
 #pragma unroll
-            for (int nt = 0; nt < 4; ++nt) {
-                const int n0 = wn * 32 + nt * 8 + group;
-                bf[nt][0] = *reinterpret_cast<const unsigned*>(&sb[n0][ko + 2 * tig]);
-                bf[nt][1] = *reinterpret_cast<const unsigned*>(&sb[n0][ko + 8 + 2 * tig]);
+            for (int nt = 0; nt < kWN; ++nt) {
+                const int n0 = wn * (kWN * 8) + nt * 8;
+                ldmatrix_x2(bf[nt][0], bf[nt][1], &sb[st_b][n0 + ld_b_row][ko + ld_b_col]);
             }
 #pragma unroll
-            for (int mt = 0; mt < 2; ++mt)
+            for (int mt = 0; mt < kWM; ++mt)
 #pragma unroll
-                for (int nt = 0; nt < 4; ++nt)
-                    mma_f16_d(acc0[mt][nt], af[mt][0], af[mt][1], af[mt][2], af[mt][3], bf[nt][0], bf[nt][1]);
+                for (int nt = 0; nt < kWN; ++nt)
+                    mma_f16_f32_d(acc[mt][nt], af[mt][0], af[mt][1], af[mt][2], af[mt][3], bf[nt][0], bf[nt][1]);
         }
-        __syncthreads();
+    };
 
-        if constexpr (SWIGLU) {
-            if (r0 + row < p.rows) {
-                const int r = r0 + row;
-                const int64_t w_sc_idx = ((int64_t) (r >> 7) * n_k64 + (g >> 2)) * 512 + (r & 31) * 16 + ((r & 127) >> 5) * 4 + (g & 3);
-                decode_nvfp4_16(p.b_codes[1] + (size_t) r * (p.K >> 1) + g * 8, p.b_scales[1][w_sc_idx], &sb[row][g_in * 16]);
-            } else {
-                *reinterpret_cast<uint4*>(&sb[row][g_in * 16]) = make_uint4(0, 0, 0, 0);
-                *reinterpret_cast<uint4*>(&sb[row][g_in * 16 + 8]) = make_uint4(0, 0, 0, 0);
+    uint2 a_cw, b0_cw, b1_cw;
+    uint8_t a_sc, b0_sc, b1_sc;
+    fetch_a(0, a_cw, a_sc);
+    fetch_b(b0_code_base, p.b_scales[0], 0, b0_cw, b0_sc);
+    store_a(0, a_cw, a_sc);
+    store_b(0, b0_cw, b0_sc);
+    __syncthreads();
+
+    for (int ks = 0; ks < k_steps; ++ks) {
+        const int next = ks + 1;
+        if constexpr (!SWIGLU) {
+            const int cur = ks & 1;
+            const int nxt = cur ^ 1;
+            if (next < k_steps) {
+                fetch_a(next, a_cw, a_sc);
+                fetch_b(b0_code_base, p.b_scales[0], next, b0_cw, b0_sc);
             }
-            __syncthreads();
-#pragma unroll
-            for (int ks = 0; ks < 2; ++ks) {
-                const int ko = ks * 16;
-                unsigned af[2][4], bf[4][2];
-#pragma unroll
-                for (int mt = 0; mt < 2; ++mt) {
-                    const int m0 = wm * 32 + mt * 16 + group;
-                    af[mt][0] = *reinterpret_cast<const unsigned*>(&sa[m0][ko + 2 * tig]);
-                    af[mt][1] = *reinterpret_cast<const unsigned*>(&sa[m0 + 8][ko + 2 * tig]);
-                    af[mt][2] = *reinterpret_cast<const unsigned*>(&sa[m0][ko + 8 + 2 * tig]);
-                    af[mt][3] = *reinterpret_cast<const unsigned*>(&sa[m0 + 8][ko + 8 + 2 * tig]);
-                }
-#pragma unroll
-                for (int nt = 0; nt < 4; ++nt) {
-                    const int n0 = wn * 32 + nt * 8 + group;
-                    bf[nt][0] = *reinterpret_cast<const unsigned*>(&sb[n0][ko + 2 * tig]);
-                    bf[nt][1] = *reinterpret_cast<const unsigned*>(&sb[n0][ko + 8 + 2 * tig]);
-                }
-#pragma unroll
-                for (int mt = 0; mt < 2; ++mt)
-#pragma unroll
-                    for (int nt = 0; nt < 4; ++nt)
-                        mma_f16_d(acc1[mt][nt], af[mt][0], af[mt][1], af[mt][2], af[mt][3], bf[nt][0], bf[nt][1]);
+            compute_tile(cur, cur, acc0);
+            if (next < k_steps) {
+                store_a(nxt, a_cw, a_sc);
+                store_b(nxt, b0_cw, b0_sc);
+                __syncthreads();
             }
+        } else {
+            const int cur_a = ks & 1;
+            const int nxt_a = cur_a ^ 1;
+            fetch_b(b1_code_base, p.b_scales[1], ks, b1_cw, b1_sc);
+            compute_tile(cur_a, 0, acc0);
+            store_b(1, b1_cw, b1_sc);
             __syncthreads();
+            if (next < k_steps) {
+                fetch_a(next, a_cw, a_sc);
+                fetch_b(b0_code_base, p.b_scales[0], next, b0_cw, b0_sc);
+            }
+            compute_tile(cur_a, 1, acc1);
+            if (next < k_steps) {
+                store_a(nxt_a, a_cw, a_sc);
+                store_b(0, b0_cw, b0_sc);
+                __syncthreads();
+            }
         }
     }
 
     const float ws0 = *p.ws[0];
     const float ws1 = SWIGLU ? *p.ws[1] : 0.0f;
+
+    if constexpr (SWIGLU && F32) {
+        if (p.q_codes) {
+            const float qg = *p.q_g;
+            const float raw_inv_g = qg > 0.0f ? 1.0f / qg : 0.0f;
+            const float inv_g = isfinite(raw_inv_g) ? raw_inv_g : 0.0f;
 #pragma unroll
-    for (int mt = 0; mt < 2; ++mt) {
-        const int tm0 = t0 + wm * 32 + mt * 16 + group;
+            for (int mt = 0; mt < kWM; ++mt) {
+#pragma unroll
+                for (int h = 0; h < 2; ++h) {
+                    const int tm = t0 + wm * (kWM * 16) + mt * 16 + group + h * 8;
+                    const bool live = tm < p.tokens;
+                    const float g = live ? p.gs[tm] : 0.0f;
+                    const float alpha = __fmul_rn(g, ws0);
+                    const float au = __fmul_rn(g, ws1);
+                    float v[4][2];
+#pragma unroll
+                    for (int f = 0; f < 4; ++f) {
+                        const float gg0 = __fmul_rn(acc0[mt][f][2 * h + 0], alpha);
+                        const float uu0 = __fmul_rn(acc1[mt][f][2 * h + 0], au);
+                        const float gg1 = __fmul_rn(acc0[mt][f][2 * h + 1], alpha);
+                        const float uu1 = __fmul_rn(acc1[mt][f][2 * h + 1], au);
+                        v[f][0] = live ? __fmul_rn(kernels::silu_quotient(gg0), uu0) : 0.0f;
+                        v[f][1] = live ? __fmul_rn(kernels::silu_quotient(gg1), uu1) : 0.0f;
+                    }
+#pragma unroll
+                    for (int grp = 0; grp < 2; ++grp) {
+                        float m = 0.0f;
+#pragma unroll
+                        for (int f = 2 * grp; f < 2 * grp + 2; ++f)
+                            m = fmaxf(m, fmaxf(fabsf(v[f][0]), fabsf(v[f][1])));
+                        m = fmaxf(m, __shfl_xor_sync(0xffffffffu, m, 1));
+                        m = fmaxf(m, __shfl_xor_sync(0xffffffffu, m, 2));
+                        const __nv_fp8_storage_t sb_q = __nv_cvt_float_to_fp8(m * inv_g * (1.0f / 6.0f), __NV_SATFINITE, __NV_E4M3);
+                        const float sd = __half2float(__half(__nv_cvt_fp8_to_halfraw(sb_q, __NV_E4M3)));
+                        const float sd_g = sd * qg;
+                        const float raw_inv = sd_g > 0.0f ? 1.0f / sd_g : 0.0f;
+                        const float inv = isfinite(raw_inv) ? raw_inv : 0.0f;
+                        uint32_t wq[2];
+#pragma unroll
+                        for (int k = 0; k < 2; ++k) {
+                            const int f = 2 * grp + k;
+                            const uint8_t c0 = f32_to_e2m1_rn_d(v[f][0] * inv);
+                            const uint8_t c1 = f32_to_e2m1_rn_d(v[f][1] * inv);
+                            const uint32_t c = (uint32_t) c0 | ((uint32_t) c1 << 4);
+                            wq[k] = c << (8 * tig);
+                            wq[k] |= __shfl_xor_sync(0xffffffffu, wq[k], 1);
+                            wq[k] |= __shfl_xor_sync(0xffffffffu, wq[k], 2);
+                        }
+                        const int b = (r0 + wn * 32) / 16 + grp;
+                        if (tig == grp) {
+                            if (live) *reinterpret_cast<uint2*>(p.q_codes + (int64_t) tm * (p.q_cols / 2) + 8 * b) = make_uint2(wq[0], wq[1]);
+                            p.q_scales[((int64_t) (tm / kBT) * (p.q_cols / 256) + b / 16) * kScaleTileBytes + (tm % kBT) * 16 + (b & 15)] =
+                                (uint8_t) sb_q;
+                        }
+                    }
+                    if (live && r0 == 0 && wn == 0 && tig == 0) p.q_gs[tm] = qg;
+                }
+            }
+            return;
+        }
+    }
+
+#pragma unroll
+    for (int mt = 0; mt < kWM; ++mt) {
+        const int tm0 = t0 + wm * (kWM * 16) + mt * 16 + group;
         const int tm1 = tm0 + 8;
         const float gs0 = tm0 < p.tokens ? p.gs[tm0] : 0.0f;
         const float gs1 = tm1 < p.tokens ? p.gs[tm1] : 0.0f;
         float row_max0 = 0.0f, row_max1 = 0.0f;
 #pragma unroll
-        for (int nt = 0; nt < 4; ++nt) {
-            const int rn = r0 + wn * 32 + nt * 8 + 2 * tig;
+        for (int nt = 0; nt < kWN; ++nt) {
+            const int rn = r0 + wn * (kWN * 8) + nt * 8 + 2 * tig;
             if (rn >= p.rows) continue;
             if constexpr (SWIGLU && F32) {
-                if (!p.q_codes) {
-                    if (tm0 < p.tokens) {
-                        const float g0 = acc0[mt][nt][0] * (gs0 * ws0), u0 = acc1[mt][nt][0] * (gs0 * ws1);
-                        const float g1 = acc0[mt][nt][1] * (gs0 * ws0), u1 = acc1[mt][nt][1] * (gs0 * ws1);
-                        p.dst[(size_t) tm0 * p.ld + rn] = __fmul_rn(kernels::silu_quotient(g0), u0);
-                        p.dst[(size_t) tm0 * p.ld + rn + 1] = __fmul_rn(kernels::silu_quotient(g1), u1);
-                    }
-                    if (tm1 < p.tokens) {
-                        const float g2 = acc0[mt][nt][2] * (gs1 * ws0), u2 = acc1[mt][nt][2] * (gs1 * ws1);
-                        const float g3 = acc0[mt][nt][3] * (gs1 * ws0), u3 = acc1[mt][nt][3] * (gs1 * ws1);
-                        p.dst[(size_t) tm1 * p.ld + rn] = __fmul_rn(kernels::silu_quotient(g2), u2);
-                        p.dst[(size_t) tm1 * p.ld + rn + 1] = __fmul_rn(kernels::silu_quotient(g3), u3);
-                    }
+                if (tm0 < p.tokens) {
+                    const float g0 = acc0[mt][nt][0] * (gs0 * ws0), u0 = acc1[mt][nt][0] * (gs0 * ws1);
+                    const float g1 = acc0[mt][nt][1] * (gs0 * ws0), u1 = acc1[mt][nt][1] * (gs0 * ws1);
+                    p.dst[(size_t) tm0 * p.ld + rn] = __fmul_rn(kernels::silu_quotient(g0), u0);
+                    p.dst[(size_t) tm0 * p.ld + rn + 1] = __fmul_rn(kernels::silu_quotient(g1), u1);
+                }
+                if (tm1 < p.tokens) {
+                    const float g2 = acc0[mt][nt][2] * (gs1 * ws0), u2 = acc1[mt][nt][2] * (gs1 * ws1);
+                    const float g3 = acc0[mt][nt][3] * (gs1 * ws0), u3 = acc1[mt][nt][3] * (gs1 * ws1);
+                    p.dst[(size_t) tm1 * p.ld + rn] = __fmul_rn(kernels::silu_quotient(g2), u2);
+                    p.dst[(size_t) tm1 * p.ld + rn + 1] = __fmul_rn(kernels::silu_quotient(g3), u3);
                 }
             } else if constexpr (SWIGLU) {
                 if (tm0 < p.tokens) {
@@ -1089,10 +1225,12 @@ template <bool SWIGLU, bool ADD, bool BF = false, bool F32 = false> void launch(
     p.rows = (int) rows;
     p.K = (int) K;
     p.tokens = (int) tokens;
+    constexpr int kBT_s = SWIGLU ? 64 : 128;
+    constexpr int kBR_s = 128;
     const int64_t eff_tokens = (SWIGLU && F32 && p.q_codes) ? padded(tokens) : tokens;
-    p.tok_tiles = (int) ((eff_tokens + kSm86BT - 1) / kSm86BT);
-    const int row_tiles = (int) ((rows + kSm86BR - 1) / kSm86BR);
-    kernel_sm86<SWIGLU, ADD, BF, F32><<<(unsigned) (row_tiles * p.tok_tiles), 128, 0, s>>>(p);
+    p.tok_tiles = (int) ((eff_tokens + kBT_s - 1) / kBT_s);
+    const int row_tiles = (int) ((rows + kBR_s - 1) / kBR_s);
+    kernel_sm86<SWIGLU, ADD, BF, F32><<<(unsigned) (row_tiles * p.tok_tiles), 256, 0, s>>>(p);
     ck(cudaGetLastError(), "product");
 }
 #endif

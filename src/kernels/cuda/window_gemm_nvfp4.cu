@@ -5,7 +5,7 @@
 
 namespace basalt::kernels::wgemm::detail {
 namespace {
-constexpr int F = (int) Format::Nvfp4, CH = 256, ST = 4, MW = 1;
+constexpr int F = (int) Format::Nvfp4, CH = 256, ST = (BASALT_CUDA_CC >= 90 ? 4 : 3), MW = 1;
 }
 
 // the planning kernels: their rows and residency set a call's slices; every window runs the wide kernels below
@@ -22,7 +22,7 @@ const Kernel& nvfp4_swiglu() {
 // every window: RS_W rows a block, MW_W row tiles a warp, so a warp's activation loads serve MW_W tiles of weights (the
 // loads, not the products, set a card's power at these widths), the weights staged by tensor copies; past 16 rows two
 // warps split a tile's columns; the same sums in the same order
-constexpr int RS_W = 128, MW_W = 2, RS_WG = 64;
+constexpr int RS_W = (BASALT_CUDA_CC >= 90 ? 128 : 64), MW_W = (BASALT_CUDA_CC >= 90 ? 2 : 1), RS_WG = (BASALT_CUDA_CC >= 90 ? 64 : 32);
 const Kernel& nvfp4_wide(int nt) {
     static const Kernel k1 = make_kernel<F, RS_W, 1, CH, ST, 1, MW_W, 1, (BASALT_CUDA_CC >= 90)>(),
                         k2 = make_kernel<F, RS_W, 1, CH, ST, 2, MW_W, 1, (BASALT_CUDA_CC >= 90)>(),

@@ -45,6 +45,10 @@ void Session::drafter_tap(int j, const float* x, int rows) {
 void PromptPath::drafter_tap(int j, const float* x, int rows, cudaStream_t st) {
     if (!m_->has_drafter()) return;
     const int E = m_->geo().n_embd;
+    if (save_taps_) {
+        if (save_taps_[j]) cudaMemcpyAsync(save_taps_[j], x, (size_t) rows * E * 4, cudaMemcpyDeviceToDevice, st);
+        return;
+    }
     if (main_) {   // [split] a later card: the rows to the main card, whose path runs the tap (the staging free once it has)
         int dev = 0;
         cudaGetDevice(&dev);
@@ -85,7 +89,9 @@ void PromptPath::draft_commit(DraftState& ds, int rows, int64_t pos0, cudaStream
     };
     const int64_t kd = (int64_t) w.g.n_kv * w.g.hd;
     Ops ops{*this, w, kd, st};
+    if (cpos_staged_) cudaEventSynchronize(cpos_staged_);
     upload_positions(cpos_h_, cpos_, rows, pos0, st);
+    if (cpos_staged_) cudaEventRecord(cpos_staged_, st);
     wg::norm_pack(dacc_, w.hidden_norm, w.g.eps, g.n_embd, rows, dact_, nullptr, st);
     spec::dflash2::context_layers(ops, w.g.layers, draft_shape(g), dact_, tmp_, tmp_ + (size_t) rows * kd, cpos_, rows, ds.dk.data(),
                                   ds.dv.data(), pos0, ds.cells, st);

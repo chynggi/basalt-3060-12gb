@@ -44,6 +44,12 @@ struct SplitShared {
     std::vector<float*> tap;
     uint32_t* ret_flag = nullptr;
     std::vector<void*> host;               ///< the page-locked allocations
+    // [split pipelined prompt] 2-card chunk pipeline state (GPU 0 chunk k+1 overlaps GPU 1 chunk k)
+    cudaEvent_t hand_copied = nullptr;     ///< Card 1 finished P2P copy of Card 0's handoff (x, a4, gs)
+    cudaEvent_t taps_read = nullptr;       ///< Card 0 finished reading Card 1's saved tap buffers
+    float* dacc_alt = nullptr;             ///< Card 0 alternate dacc_ [kChunk][E] for double-buffered taps (optional)
+    float* card1_taps[5] = {};             ///< Scratch array of Card 1 local tap save pointers (carved from Card 1 draft pool)
+    bool can_pipe_prompt = false;
     /// The batch windows' graphs (one a card) by composition: a split runs its windows itself (BatchSession::batch_captured).
     model::GraphLru<std::vector<core::CapturedGraph>> batch{128};
 
