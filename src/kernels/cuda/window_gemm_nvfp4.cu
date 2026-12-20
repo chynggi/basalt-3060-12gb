@@ -5,7 +5,7 @@
 
 namespace basalt::kernels::wgemm::detail {
 namespace {
-constexpr int F = (int) Format::Nvfp4, CH = 256, ST = (BASALT_CUDA_CC >= 90 ? 4 : 3), MW = 1;
+constexpr int F = (int) Format::Nvfp4, CH = 256, ST = (BASALT_CUDA_CC >= 90 ? 4 : 3), ST_G = (BASALT_CUDA_CC >= 90 ? 4 : 2), MW = 1;
 }
 
 // the planning kernels: their rows and residency set a call's slices; every window runs the wide kernels below
@@ -15,7 +15,7 @@ const Kernel& nvfp4() {
 }
 
 const Kernel& nvfp4_swiglu() {
-    static const Kernel k = make_kernel<F, 32, 2, CH, ST, 1, MW>();
+    static const Kernel k = make_kernel<F, 32, 2, CH, ST_G, 1, MW>();
     return k;
 }
 
@@ -33,10 +33,10 @@ const Kernel& nvfp4_wide(int nt) {
 
 // a SwiGLU pair: 64-row blocks of both matrices, each 128-row scale line read by two blocks
 const Kernel& nvfp4_swiglu_wide(int nt) {
-    static const Kernel k1 = make_kernel<F, RS_WG, 2, CH, ST, 1, MW_W, 1, (BASALT_CUDA_CC >= 90)>(),
-                        k2 = make_kernel<F, RS_WG, 2, CH, ST, 2, MW_W, 1, (BASALT_CUDA_CC >= 90)>(),
-                        k4 = make_kernel<F, RS_WG, 2, CH, ST, 2, MW_W, 2, (BASALT_CUDA_CC >= 90)>(),
-                        k8 = make_kernel<F, RS_WG, 2, CH, ST, 4, MW_W, 2, (BASALT_CUDA_CC >= 90)>();
+    static const Kernel k1 = make_kernel<F, RS_WG, 2, CH, ST_G, 1, MW_W, 1, (BASALT_CUDA_CC >= 90)>(),
+                        k2 = make_kernel<F, RS_WG, 2, CH, ST_G, 2, MW_W, 1, (BASALT_CUDA_CC >= 90)>(),
+                        k4 = make_kernel<F, RS_WG, 2, CH, ST_G, 2, MW_W, 2, (BASALT_CUDA_CC >= 90)>(),
+                        k8 = make_kernel<F, RS_WG, 2, CH, ST_G, 4, MW_W, 2, (BASALT_CUDA_CC >= 90)>();
     return nt > 4 ? k8 : nt > 2 ? k4 : nt > 1 ? k2 : k1;
 }
 

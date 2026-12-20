@@ -135,6 +135,41 @@ __device__ __forceinline__ void mma(float (&d)[4], unsigned a0, unsigned a1, uns
                  : "+f"(d[0]), "+f"(d[1]), "+f"(d[2]), "+f"(d[3])
                  : "r"(a0), "r"(a1), "r"(a2), "r"(a3), "r"(b0), "r"(b1));
 }
+__device__ __forceinline__ void mma_f16(float (&d)[4], unsigned a0, unsigned a1, unsigned a2, unsigned a3, unsigned b0,
+                                        unsigned b1) {
+    asm volatile("mma.sync.aligned.m16n8k16.row.col.f32.f16.f16.f32 {%0, %1, %2, %3}, {%4, %5, %6, %7}, {%8, %9}, "
+                 "{%0, %1, %2, %3};"
+                 : "+f"(d[0]), "+f"(d[1]), "+f"(d[2]), "+f"(d[3])
+                 : "r"(a0), "r"(a1), "r"(a2), "r"(a3), "r"(b0), "r"(b1));
+}
+__device__ __forceinline__ __half2 ue4m3_to_f16x2_fast(unsigned b) {
+    const unsigned v = b & 0x7Fu;
+    const unsigned bits = (v < 8u) ? ((__byte_perm(0x1E1C1800u, 0x23222120u, v) & 0xFFu) << 8) : ((v << 7) + 0x2000u);
+    const unsigned p = bits | (bits << 16);
+    return *reinterpret_cast<const __half2*>(&p);
+}
+__device__ __forceinline__ void e2m1x8_f16x2_scaled(unsigned w, __half2 sc2, unsigned (&h)[4]) {
+    const unsigned a_lo = w & 0x07070707u;
+    const unsigned a_hi = (w >> 4) & 0x07070707u;
+    const unsigned sel_lo = __byte_perm(a_lo | (a_lo >> 4), 0u, 0x4420u);
+    const unsigned sel_hi = __byte_perm(a_hi | (a_hi >> 4), 0u, 0x4420u);
+    const unsigned lo_hi = __byte_perm(0x3E3C3800u, 0x46444240u, sel_lo) | ((w & 0x08080808u) << 4);
+    const unsigned hi_hi = __byte_perm(0x3E3C3800u, 0x46444240u, sel_hi) | (w & 0x80808080u);
+    const unsigned p0 = __byte_perm(lo_hi, hi_hi, 0x5140u);
+    const unsigned p1 = __byte_perm(lo_hi, hi_hi, 0x7362u);
+    const unsigned u0 = __byte_perm(0u, p0, 0x5040u);
+    const unsigned u1 = __byte_perm(0u, p0, 0x7060u);
+    const unsigned u2 = __byte_perm(0u, p1, 0x5040u);
+    const unsigned u3 = __byte_perm(0u, p1, 0x7060u);
+    const __half2 h0 = __hmul2(*reinterpret_cast<const __half2*>(&u0), sc2);
+    const __half2 h1 = __hmul2(*reinterpret_cast<const __half2*>(&u1), sc2);
+    const __half2 h2 = __hmul2(*reinterpret_cast<const __half2*>(&u2), sc2);
+    const __half2 h3 = __hmul2(*reinterpret_cast<const __half2*>(&u3), sc2);
+    h[0] = *reinterpret_cast<const unsigned*>(&h0);
+    h[1] = *reinterpret_cast<const unsigned*>(&h1);
+    h[2] = *reinterpret_cast<const unsigned*>(&h2);
+    h[3] = *reinterpret_cast<const unsigned*>(&h3);
+}
 // two int8 (the low 16 bits of x, the low byte the lower half) as bf16x2, exact
 __device__ __forceinline__ unsigned s8x2_bf16(unsigned x) {
     const float f0 = __int_as_float(0x4B000000 | ((x ^ 0x80u) & 0xffu)) - 8388736.0f;
@@ -165,6 +200,7 @@ __global__ void __launch_bounds__(Cfg<F, RS, NM, CH, ST>::kThreads * CS / MW, (B
     const WMap* const wmap = maps_of(p);
     using C = Cfg<F, RS, NM, CH, ST>;
     constexpr bool kBf16 = F == (int) Format::Bf16, kQ8 = F == (int) Format::Q8;
+    constexpr bool kNvfp4F16 = (BASALT_CUDA_CC < 90) && !kBf16 && !kQ8;
     constexpr int KB = CH / 64;                       // 64-value blocks per chunk
     static_assert(!TM || (F == (int) Format::Nvfp4 && RS % 32 == 0 && RS <= 128), "window gemm: tensor-copied stages");
     constexpr int MBP = RS * C::CB + (TM ? KB * 512 : C::SB);   // a matrix's bytes in a stage (TM: whole 128-row scale lines)
@@ -301,7 +337,7 @@ __global__ void __launch_bounds__(Cfg<F, RS, NM, CH, ST>::kThreads * CS / MW, (B
             for (int t = 0; t < NT; ++t) acc[mt][t][0] = acc[mt][t][1] = acc[mt][t][2] = acc[mt][t][3] = 0.0f;
 
         // the activations of chunk i + 1 load while chunk i computes (NT <= 2), per-chunk (NT == 4), or per-subchunk (NT == 8)
-        constexpr bool kAhead = NT <= 2;
+        constexpr bool kAhead = (BASALT_CUDA_CC >= 90 ? NT <= 2 : NT <= 1);
         constexpr int kHoldB = NT <= 4 ? KB : 1;
         uint4 na[kHoldB][NT], nb[kHoldB][NT];
         auto load_x = [&](int i) {
@@ -391,12 +427,20 @@ __global__ void __launch_bounds__(Cfg<F, RS, NM, CH, ST>::kThreads * CS / MW, (B
                             s0 = ss[(r0l & 31) * C::kScalePiece + (r0l >> 5) * 4 + c];
                             s1 = ss[(r1l & 31) * C::kScalePiece + (r1l >> 5) * 4 + c];
                         }
-                        const unsigned sc0 = e4m3x2_bf16x2(s0 | (s0 << 8)), sc1 = e4m3x2_bf16x2(s1 | (s1 << 8));
                         unsigned h0[8], h1[8];
-                        e2m1x8_bf16x2_scaled(w0.x, sc0, *reinterpret_cast<unsigned(*)[4]>(h0));
-                        e2m1x8_bf16x2_scaled(w0.y, sc0, *reinterpret_cast<unsigned(*)[4]>(h0 + 4));
-                        e2m1x8_bf16x2_scaled(w1.x, sc1, *reinterpret_cast<unsigned(*)[4]>(h1));
-                        e2m1x8_bf16x2_scaled(w1.y, sc1, *reinterpret_cast<unsigned(*)[4]>(h1 + 4));
+                        if constexpr (kNvfp4F16) {
+                            const __half2 sc0 = ue4m3_to_f16x2_fast(s0), sc1 = ue4m3_to_f16x2_fast(s1);
+                            e2m1x8_f16x2_scaled(w0.x, sc0, *reinterpret_cast<unsigned(*)[4]>(h0));
+                            e2m1x8_f16x2_scaled(w0.y, sc0, *reinterpret_cast<unsigned(*)[4]>(h0 + 4));
+                            e2m1x8_f16x2_scaled(w1.x, sc1, *reinterpret_cast<unsigned(*)[4]>(h1));
+                            e2m1x8_f16x2_scaled(w1.y, sc1, *reinterpret_cast<unsigned(*)[4]>(h1 + 4));
+                        } else {
+                            const unsigned sc0 = e4m3x2_bf16x2(s0 | (s0 << 8)), sc1 = e4m3x2_bf16x2(s1 | (s1 << 8));
+                            e2m1x8_bf16x2_scaled(w0.x, sc0, *reinterpret_cast<unsigned(*)[4]>(h0));
+                            e2m1x8_bf16x2_scaled(w0.y, sc0, *reinterpret_cast<unsigned(*)[4]>(h0 + 4));
+                            e2m1x8_bf16x2_scaled(w1.x, sc1, *reinterpret_cast<unsigned(*)[4]>(h1));
+                            e2m1x8_bf16x2_scaled(w1.y, sc1, *reinterpret_cast<unsigned(*)[4]>(h1 + 4));
+                        }
 #pragma unroll
                         for (int s = 0; s < 4; ++s) {
                             a0[s] = h0[2 * s];
@@ -419,7 +463,10 @@ __global__ void __launch_bounds__(Cfg<F, RS, NM, CH, ST>::kThreads * CS / MW, (B
                         const unsigned xw[8] = {xa[bi][t].x, xa[bi][t].y, xa[bi][t].z, xa[bi][t].w,
                                                 xb[bi][t].x, xb[bi][t].y, xb[bi][t].z, xb[bi][t].w};
 #pragma unroll
-                        for (int s = 0; s < 4; ++s) mma(acc[mt][t], a0[s], a1[s], a2[s], a3[s], xw[2 * s], xw[2 * s + 1]);
+                        for (int s = 0; s < 4; ++s) {
+                            if constexpr (kNvfp4F16) mma_f16(acc[mt][t], a0[s], a1[s], a2[s], a3[s], xw[2 * s], xw[2 * s + 1]);
+                            else mma(acc[mt][t], a0[s], a1[s], a2[s], a3[s], xw[2 * s], xw[2 * s + 1]);
+                        }
                     }
                 }
             }

@@ -70,6 +70,21 @@ __global__ void __launch_bounds__(256) pack_kernel(const float* x, int64_t ld_x,
     out[i] = bf16_bits(x[t * ld_x + c]);
 }
 
+__global__ void __launch_bounds__(256) bf16_to_f16_vec8_kernel(const uint4* __restrict__ src, int64_t n8,
+                                                                uint4* __restrict__ dst) {
+    const int64_t i = (int64_t) blockIdx.x * blockDim.x + threadIdx.x;
+    if (i >= n8) return;
+    const uint4 v = src[i];
+    auto cvt2 = [](unsigned u) -> unsigned {
+        const float f0 = __uint_as_float((u & 0xFFFFu) << 16);
+        const float f1 = __uint_as_float(u & 0xFFFF0000u);
+        unsigned r;
+        asm("cvt.rn.f16x2.f32 %0, %1, %2;" : "=r"(r) : "f"(f1), "f"(f0));
+        return r;
+    };
+    dst[i] = make_uint4(cvt2(v.x), cvt2(v.y), cvt2(v.z), cvt2(v.w));
+}
+
 __global__ void __launch_bounds__(256) pack_vec4_kernel(const float4* __restrict__ x, int64_t n4, uint2* __restrict__ out) {
     pdl_launch_dependents();
     pdl_wait();
@@ -440,7 +455,9 @@ void plan_device(int device) { plan_dev.store(device, std::memory_order_relaxed)
 
 void workspace_need(const Call& c, std::size_t& partial_floats, std::size_t& tickets) {
     const Plan p = plan_for(c);
-    partial_floats = p.ks > 1 ? (size_t) p.ks * kRows * part_rows(c) : 0;
+    const size_t split_pf = p.ks > 1 ? (size_t) p.ks * kRows * part_rows(c) : 0;
+    const size_t act_pf = (BASALT_CUDA_CC < 90 && c.fmt == Format::Nvfp4) ? (((size_t) kRows * (size_t) c.K / 2 + 15) & ~(size_t) 15) : 0;
+    partial_floats = split_pf + act_pf;
     tickets = p.ks > 1 ? (size_t) p.tiles : 0;
 }
 
@@ -512,7 +529,20 @@ void gemm(const Call& c, const void* act, int T, const Workspace& ws, void* stre
     a.cps = p.cps;
     a.nchunks = p.nchunks;
     a.epi = (int) c.epi;
-    a.act = (const uint16_t*) act;
+    const uint16_t* act_use = (const uint16_t*) act;
+#if BASALT_CUDA_CC < 90
+    if (c.fmt == Format::Nvfp4) {
+        const size_t used_pf = p.ks > 1 ? (size_t) groups * p.ks * kRows * pr : 0;
+        const size_t act_floats = (((size_t) T * (size_t) c.K / 2) + 15) & ~(size_t) 15;
+        if (!ws.partial || used_pf + act_floats > ws.partial_floats) refuse("workspace too small for sm86 f16 act", c);
+        uint16_t* act_f16 = reinterpret_cast<uint16_t*>(ws.partial + (ws.partial_floats - act_floats));
+        const int64_t n8 = ((int64_t) T * c.K) >> 3;
+        bf16_to_f16_vec8_kernel<<<(unsigned) ((n8 + 255) / 256), 256, 0, (cudaStream_t) stream>>>(
+            reinterpret_cast<const uint4*>(act), n8, reinterpret_cast<uint4*>(act_f16));
+        act_use = act_f16;
+    }
+#endif
+    a.act = act_use;
     a.act_out = (uint16_t*) c.act_out;
     a.partial = ws.partial;
     a.tickets = ws.tickets;
