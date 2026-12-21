@@ -96,3 +96,23 @@ docker compose --env-file .env-museglimmer30b up -d
 ### 참고: INT4 (`fractional_q4`) 체크포인트에 대해
 - Meta의 `INT4` (`fractional_q4`, `group_size=256`, `weight_packed + weight_scale + weight_offset`) 체크포인트는 vLLM 전용 포맷이며, Basalt `museglimmer` 엔진은 순정 QAT **`NVFP4_PLANES`**와 **`STQ-Trellis (PAIR1)`**를 공식 지원합니다.
 - Basalt에서는 이중 양자화 손실이 없는 순정 `Muse-Glimmer-1.5-30B-NVFP4.basalt` 사용을 권장합니다.
+
+---
+
+## 6. 고성능 `TP=2` (`--gpu-mode tensor`) 전용 브랜치 및 이미지
+
+업스트림(`jesdga95/basalt`) 병합 충돌을 최소화하기 위해 `TP=2` 텐서 병렬 구현은 별도 브랜치와 전용 도커 이미지로 분리 관리합니다.
+
+- **브랜치**: `sm86-muse-tp2` (`src/models/museglimmer/tp/` + `tp.cmake`)
+- **도커 이미지**: `basalt:sm86-muse-tp2`
+- **실행 설정**: `.env-museglimmer30b`에 아래 2줄 지정 (`GPU_MODE=split`로 되돌리면 `BASALT_IMAGE=basalt:sm86` 또는 생략)
+  ```env
+  BASALT_IMAGE=basalt:sm86-muse-tp2
+  GPU_MODE=tensor
+  ```
+- **벤치마크 비교 (`262144` 컨텍스트, `kv=int8`, `vram-reserve=300`)**:
+  - `pp16384`: `853 → 881 t/s` (`pp4500`: `901 t/s`)
+  - `tg conv`: `50.5 → 67.6 t/s` (+34%)
+  - `tg struct`: `169.8 → 264.7 t/s` (+56%)
+  - `tg prose`: `37.2 → 53.2 t/s` (+43%)
+  - `--spec 0`: `20.85 → 35.0 t/s` (+68%)
