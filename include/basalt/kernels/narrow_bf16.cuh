@@ -56,22 +56,31 @@ __device__ __forceinline__ unsigned mul_bf16x2(unsigned a, unsigned b) {
 }
 
 /// two E4M3 bytes (the low 16 bits of x, the low byte the lower half) as bf16x2 through f16x2
+__device__ __forceinline__ unsigned e4m3_to_bf16_bits(unsigned b) {
+    const unsigned s = (b & 0x80u) << 8;
+    const unsigned v = b & 0x7Fu;
+    const unsigned norm = (v << 4) + 0x3C00u;
+    const unsigned sub_hi = __byte_perm(0x3B3B3B00u, 0x3C3C3C3Cu, v & 7u) & 0xFFu;
+    const unsigned sub_lo = __byte_perm(0xC0800000u, 0x60402000u, v & 7u) & 0xFFu;
+    const unsigned sub = (sub_hi << 8) | sub_lo;
+    return s | ((v == 0x7Fu) ? 0x7FC0u : ((v < 8u) ? sub : norm));
+}
+
 __device__ __forceinline__ unsigned e4m3x2_bf16x2_via_f16(unsigned x) {
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 890
     unsigned f;
     const unsigned short v = (unsigned short) x;
-#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 890
     asm("cvt.rn.f16x2.e4m3x2 %0, %1;" : "=r"(f) : "h"(v));
-#else
-    const __half2_raw hr = __nv_cvt_fp8x2_to_halfraw2((__nv_fp8x2_storage_t) v, __NV_E4M3);
-    f = (unsigned) hr.x | ((unsigned) hr.y << 16);
-#endif
     return f16x2_bf16x2(f);
+#else
+    return e4m3_to_bf16_bits(x & 0xFFu) | (e4m3_to_bf16_bits((x >> 8) & 0xFFu) << 16);
+#endif
 }
 
 /// the four bytes of w, each two E2M1 codes (the low nibble the lower half), as bf16x2 through f16x2
 __device__ __forceinline__ void e2m1x8_bf16x2_via_f16(unsigned w, unsigned (&h)[4]) {
-    unsigned f[4];
 #if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 1000
+    unsigned f[4];
     asm("{\n"
         ".reg .b8 b0, b1, b2, b3;\n"
         "mov.b32 {b0, b1, b2, b3}, %4;\n"
@@ -82,15 +91,27 @@ __device__ __forceinline__ void e2m1x8_bf16x2_via_f16(unsigned w, unsigned (&h)[
         "}\n"
         : "=r"(f[0]), "=r"(f[1]), "=r"(f[2]), "=r"(f[3])
         : "r"(w));
-#else
-#pragma unroll
-    for (int i = 0; i < 4; ++i) {
-        const unsigned b = (w >> (8 * i)) & 0xFFu;
-        f[i] = (unsigned) e2m1_to_f16_bits(b & 0xFu) | ((unsigned) e2m1_to_f16_bits(b >> 4) << 16);
-    }
-#endif
 #pragma unroll
     for (int i = 0; i < 4; ++i) h[i] = f16x2_bf16x2(f[i]);
+#else
+    // Register-only PRMT LUT directly to exact IEEE BF16 (0 ld.local stack spill):
+    // magnitudes {0.0, 0.5, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0} =
+    // hi: {0x00, 0x3F, 0x3F, 0x3F, 0x40, 0x40, 0x40, 0x40}, lo: {0x00, 0x00, 0x80, 0xC0, 0x00, 0x40, 0x80, 0xC0}.
+    const unsigned sel_lo = (w & 0x7u) | ((w >> 4) & 0x70u) | ((w >> 8) & 0x700u) | ((w >> 12) & 0x7000u);
+    const unsigned sel_hi = ((w >> 4) & 0x7u) | ((w >> 8) & 0x70u) | ((w >> 12) & 0x700u) | ((w >> 16) & 0x7000u);
+    const unsigned lo_hi = __byte_perm(0x3F3F3F00u, 0x40404040u, sel_lo) | ((w & 0x08080808u) << 4);
+    const unsigned lo_lo = __byte_perm(0xC0800000u, 0xC0804000u, sel_lo);
+    const unsigned hi_hi = __byte_perm(0x3F3F3F00u, 0x40404040u, sel_hi) | (w & 0x80808080u);
+    const unsigned hi_lo = __byte_perm(0xC0800000u, 0xC0804000u, sel_hi);
+    const unsigned lo01 = __byte_perm(lo_lo, lo_hi, 0x5140u);
+    const unsigned lo23 = __byte_perm(lo_lo, lo_hi, 0x7362u);
+    const unsigned hi01 = __byte_perm(hi_lo, hi_hi, 0x5140u);
+    const unsigned hi23 = __byte_perm(hi_lo, hi_hi, 0x7362u);
+    h[0] = __byte_perm(lo01, hi01, 0x5410u);
+    h[1] = __byte_perm(lo01, hi01, 0x7632u);
+    h[2] = __byte_perm(lo23, hi23, 0x5410u);
+    h[3] = __byte_perm(lo23, hi23, 0x7632u);
+#endif
 }
 
 /// two E4M3 bytes (the low 16 bits of x, the low byte the lower half) as bf16x2 (exact)
@@ -124,10 +145,31 @@ __device__ __forceinline__ void e2m1x8_bf16x2_scaled(unsigned w, unsigned sc, un
         : "=r"(h[0]), "=r"(h[1]), "=r"(h[2]), "=r"(h[3])
         : "r"(w), "r"(sc));
 #else
+#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ < 900
+    // Register-only PRMT LUT -> direct FP32 scale multiply -> cvt.rn.bf16x2.f32
+    // Avoids the 4 repack PRMTs and 4x redundant scale unpacks of mul_bf16x2.
+    const unsigned sel_lo = (w & 0x7u) | ((w >> 4) & 0x70u) | ((w >> 8) & 0x700u) | ((w >> 12) & 0x7000u);
+    const unsigned sel_hi = ((w >> 4) & 0x7u) | ((w >> 8) & 0x70u) | ((w >> 12) & 0x700u) | ((w >> 16) & 0x7000u);
+    const unsigned lo_hi = __byte_perm(0x3F3F3F00u, 0x40404040u, sel_lo) | ((w & 0x08080808u) << 4);
+    const unsigned lo_lo = __byte_perm(0xC0800000u, 0xC0804000u, sel_lo);
+    const unsigned hi_hi = __byte_perm(0x3F3F3F00u, 0x40404040u, sel_hi) | (w & 0x80808080u);
+    const unsigned hi_lo = __byte_perm(0xC0800000u, 0xC0804000u, sel_hi);
+    const unsigned lo01 = __byte_perm(lo_lo, lo_hi, 0x5140u);
+    const unsigned lo23 = __byte_perm(lo_lo, lo_hi, 0x7362u);
+    const unsigned hi01 = __byte_perm(hi_lo, hi_hi, 0x5140u);
+    const unsigned hi23 = __byte_perm(hi_lo, hi_hi, 0x7362u);
+    const float s0 = __uint_as_float((sc & 0xFFFFu) << 16);
+    const float s1 = __uint_as_float(sc & 0xFFFF0000u);
+    asm("cvt.rn.bf16x2.f32 %0, %1, %2;" : "=r"(h[0]) : "f"(__uint_as_float((hi01 & 0xFFFFu) << 16) * s1), "f"(__uint_as_float((lo01 & 0xFFFFu) << 16) * s0));
+    asm("cvt.rn.bf16x2.f32 %0, %1, %2;" : "=r"(h[1]) : "f"(__uint_as_float(hi01 & 0xFFFF0000u) * s1), "f"(__uint_as_float(lo01 & 0xFFFF0000u) * s0));
+    asm("cvt.rn.bf16x2.f32 %0, %1, %2;" : "=r"(h[2]) : "f"(__uint_as_float((hi23 & 0xFFFFu) << 16) * s1), "f"(__uint_as_float((lo23 & 0xFFFFu) << 16) * s0));
+    asm("cvt.rn.bf16x2.f32 %0, %1, %2;" : "=r"(h[3]) : "f"(__uint_as_float(hi23 & 0xFFFF0000u) * s1), "f"(__uint_as_float(lo23 & 0xFFFF0000u) * s0));
+#else
     unsigned t[4];
     e2m1x8_bf16x2_via_f16(w, t);
 #pragma unroll
     for (int i = 0; i < 4; ++i) h[i] = mul_bf16x2(t[i], sc);
+#endif
 #endif
 }
 

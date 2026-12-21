@@ -9,3 +9,6 @@ models
 **/*.tar.gz
 **/*.zip
 cache
+
+cache/
+cache-gpu*/

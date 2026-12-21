@@ -673,7 +673,7 @@ void GlmSession::images_done() {
     }
 }
 
-model::Result GlmSession::prefill_embeddings(const float* rows, int n_rows, int64_t pos, model::ImageGrid) {
+model::Result GlmSession::prefill_embeddings(const float* rows, int n_rows, int64_t pos, model::ImageGrid, const model::PrefillCallbacks&) {
     if (n_rows <= 0) return {model::Status::Refused, "glm5next: an empty image embedding block"};
     std::string err;
     GlmForward* f = forward(err);
