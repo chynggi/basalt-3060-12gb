@@ -180,6 +180,8 @@ services:
 
         if spec_mode in ("OFF", "NONE", "0", "FALSE"):
             eng["spec"] = 0
+        elif spec_mode == "AUTO":
+            eng.pop("spec", None)
         elif draft_toks > 0:
             eng["spec"] = draft_toks + 1
         else:
